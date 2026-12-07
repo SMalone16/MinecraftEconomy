@@ -61,7 +61,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 if(n<1 || n>m.getMaxStackSize() || sell.containsKey(m)) throw new IllegalArgumentException("Invalid/arbitrage pack "+key);
                 packs.put(m,new Pack(n,positive("packs."+key+".cents")));
             }
-            if(sell.size()>54 || packs.size()>54) throw new IllegalArgumentException("Catalog exceeds menu capacity");
+            if(sell.size()>54 || packs.size()>27) throw new IllegalArgumentException("Catalog exceeds menu capacity");
             ready=true;
             if(!identityReviewed) getLogger().warning("Login locked: review offline identity and access, then set identity-reviewed: true and restart.");
             Bukkit.getScheduler().runTaskTimer(this,()->{
@@ -91,8 +91,10 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     }
     private void note(Player p,String message) { p.sendActionBar(Component.text(message)); }
     private boolean save(Player p,Rules.Account a,String plot) {
-        try { ledger.commit(p.getUniqueId(),a,plot); hud(p); return true; }
+        try { ledger.commit(p.getUniqueId(),a,plot); }
         catch(IOException|RuntimeException ex) { getLogger().log(java.util.logging.Level.SEVERE,"Ledger write failed",ex); note(p,"Transaction unavailable. Tell the teacher."); return false; }
+        try { hud(p); } catch(RuntimeException ex) { getLogger().log(java.util.logging.Level.WARNING,"HUD update failed after commit",ex); }
+        return true;
     }
     private boolean hub(Location l) {
         return Math.abs((long)l.getBlockX()-ledger.originX)<=12 && Math.abs((long)l.getBlockZ()-ledger.originZ)<=12;
@@ -208,7 +210,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(b==null || !inWorld(b.getWorld())) return;
         if(!active(p)) { e.setCancelled(true); return; }
         Location l=b.getLocation();
-        if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND && b.getState() instanceof Sign sign && hub(l)) {
+        if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND && hub(l) && b.getType().name().endsWith("_SIGN") && b.getState() instanceof Sign sign) {
             String kind=sign.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);
             if(kind!=null) {
                 e.setCancelled(true);

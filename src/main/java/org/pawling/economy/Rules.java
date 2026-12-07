@@ -12,7 +12,7 @@ public final class Rules {
         long total=0;
         for (int i=1;i<=count;i++) {
             long over=(long)already+i-free;
-            if (over>0) total=Math.min(MAX_CENTS, total+Math.min(MAX_CENTS, first+Math.min(MAX_CENTS,step*over)));
+            if (over>0) total=Math.min(MAX_CENTS, total+Math.min(MAX_CENTS, first+Math.min(MAX_CENTS,step*(over-1))));
         }
         return total;
     }

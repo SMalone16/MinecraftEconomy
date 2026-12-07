@@ -1,0 +1,50 @@
+# Use a backed-up, dedicated classroom playtest world; do not combine with other gameplay plugins.
+world: world
+# Explicit teacher acknowledgement: the current offline-mode proxy does NOT authenticate names.
+# Leave false until access and player identity have been reviewed. For a private test only,
+# true permits unverified names. This flag is not authentication.
+identity-reviewed: false
+# Currency is integer cents. Scale: one block = 3 simulated feet; one footprint block = 9 ft².
+starting-cents: 10000
+land-cents-per-square-foot: 25
+free-placements: 5
+placement-first-fine-cents: 2500
+placement-increment-cents: 1500
+wilderness-break-fine-cents: 3000
+animals-per-day: 3
+# An in-game day is 24,000 world ticks (about 20 active minutes). Sleeping is disabled.
+# Catalog is intentionally small, with no shop buy/sell arbitrage.
+sell-cents:
+  OAK_LOG: 300
+  SPRUCE_LOG: 300
+  BIRCH_LOG: 300
+  JUNGLE_LOG: 300
+  ACACIA_LOG: 300
+  DARK_OAK_LOG: 300
+  MANGROVE_LOG: 300
+  CHERRY_LOG: 300
+  PALE_OAK_LOG: 300
+  COAL: 500
+  RAW_IRON: 700
+  RAW_COPPER: 300
+  IRON_INGOT: 800
+  COPPER_INGOT: 400
+  REDSTONE: 200
+  LAPIS_LAZULI: 400
+  DIAMOND: 3500
+  APPLE: 300
+  CARROT: 150
+  POTATO: 150
+  WHEAT: 150
+  BEETROOT: 150
+  MELON_SLICE: 100
+  SWEET_BERRIES: 100
+  PUMPKIN: 300
+  SUGAR_CANE: 100
+packs:
+  OAK_PLANKS: {quantity: 16, cents: 1800}
+  COBBLESTONE: {quantity: 16, cents: 2000}
+  GLASS: {quantity: 16, cents: 2800}
+  BRICKS: {quantity: 16, cents: 4000}
+  OAK_FENCE: {quantity: 8, cents: 1800}
+  TORCH: {quantity: 16, cents: 1600}

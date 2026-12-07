@@ -1,9 +1,8 @@
 # Use a backed-up, dedicated classroom playtest world; do not combine with other gameplay plugins.
 world: world
-# Explicit teacher acknowledgement: the current offline-mode proxy does NOT authenticate names.
-# Leave false until access and player identity have been reviewed. For a private test only,
-# true permits unverified names. This flag is not authentication.
-identity-reviewed: false
+# Access and authentication belong to the server/proxy. Offline usernames are
+# unverified; restrict access and use a backed-up test world. Old identity-reviewed
+# settings are ignored automatically (no config migration or login acknowledgement).
 # Currency is integer cents. Scale: one block = 3 simulated feet; one footprint block = 9 ft².
 starting-cents: 10000
 land-cents-per-square-foot: 25

@@ -5,5 +5,5 @@ api-version: '1.21'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
   economy:
-    description: Console-only settlement setup and player balance assistance.
+    description: Console-only merchant repair and player balance assistance.
     usage: /economy setup or /economy credit <online-player> <whole-dollars>

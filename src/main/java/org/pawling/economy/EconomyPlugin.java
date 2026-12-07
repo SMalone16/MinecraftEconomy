@@ -27,7 +27,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private List<Rules.Plot> plots;
     private long start,landRate,firstFine,increment,breakFine;
     private int free,animalLimit;
-    private boolean ready,identityReviewed;
+    // Read from the asynchronous pre-login thread; publish only after successful initialization.
+    private volatile boolean ready;
     private NamespacedKey vendorKey;
     private final Map<Material,Long> sell=new LinkedHashMap<>();
     private record Pack(int quantity,long price) {}
@@ -43,7 +44,6 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         try {
             world=Bukkit.getWorld(getConfig().getString("world","world"));
             if(world==null) throw new IllegalStateException("Configured world is not loaded");
-            identityReviewed=getConfig().getBoolean("identity-reviewed");
             start=positive("starting-cents"); landRate=positive("land-cents-per-square-foot");
             firstFine=positive("placement-first-fine-cents"); increment=positive("placement-increment-cents");
             breakFine=positive("wilderness-break-fine-cents");
@@ -62,13 +62,17 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 packs.put(m,new Pack(n,positive("packs."+key+".cents")));
             }
             if(sell.size()>54 || packs.size()>27) throw new IllegalArgumentException("Catalog exceeds menu capacity");
-            ready=true;
-            if(!identityReviewed) getLogger().warning("Login locked: review offline identity and access, then set identity-reviewed: true and restart.");
+            // Old identity-reviewed values are intentionally ignored. They were acknowledgements,
+            // not authentication. Keep server access/identity policy outside the gameplay plugin.
+            if(!Bukkit.getOnlineMode()) getLogger().warning("Offline-mode identities are not authenticated by Minecraft Economy. Use a restricted, backed-up playtest; public usernames can be impersonated. Do not grant in-game operator privileges.");
+            if(!Bukkit.getOperators().isEmpty()) getLogger().warning("Player operators are configured. Use the local console instead, especially with offline identities.");
+            setupVendors(Bukkit.getConsoleSender());
             Bukkit.getScheduler().runTaskTimer(this,()->{
-                if(!ready || !identityReviewed) return;
+                if(!ready) return;
                 for(Player player:Bukkit.getOnlinePlayers()) if(inWorld(player.getWorld())) hud(player);
             },20L,20L);
-            getLogger().info("Minecraft Economy loaded. Run economy setup from the server console on a backed-up test world.");
+            ready=true;
+            getLogger().info("Minecraft Economy ready. Merchant setup is automatic; economy setup is only an optional console repair command.");
         } catch(Exception ex) {
             getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed; logins locked to protect game state",ex);
         }
@@ -84,7 +88,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         return m;
     }
     private boolean inWorld(World w) { return world!=null && world.equals(w); }
-    private boolean active(Player p) { return ready && identityReviewed && inWorld(p.getWorld()); }
+    private boolean active(Player p) { return ready && inWorld(p.getWorld()); }
     private long day() { return Math.max(0,world.getFullTime()/24000L); }
     private Rules.Account account(Player p) {
         return ledger.accounts.getOrDefault(p.getUniqueId(),new Rules.Account(start,day(),0,Set.of(),"Settlement grant")).atDay(day());
@@ -113,12 +117,16 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private boolean resource(Material m) {
         String n=m.name(); return n.endsWith("_LOG") || n.endsWith("_WOOD") || n.endsWith("_ORE") || CROPS.contains(n);
     }
-    @EventHandler public void login(PlayerLoginEvent e) {
-        if(!ready || !identityReviewed) e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Settlement unavailable: teacher must review identity settings and restart.");
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void preLogin(AsyncPlayerPreLoginEvent e) {
+        // No world, Bukkit player or ledger access from this asynchronous event.
+        // Do not allow() an already denied login or override another plugin's authentication.
+        if(!ready && e.getLoginResult()==AsyncPlayerPreLoginEvent.Result.ALLOWED)
+            e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"Settlement could not initialize. Please tell the teacher to check the server log.");
     }
     @EventHandler public void join(PlayerJoinEvent e) {
         Player p=e.getPlayer();
-        if(!ready || !identityReviewed) { p.kick(Component.text("Settlement unavailable")); return; }
+        if(!ready) { p.kick(Component.text("Settlement could not initialize. Please tell the teacher.")); return; }
         if(!inWorld(p.getWorld())) p.teleport(world.getSpawnLocation());
         if(!ledger.accounts.containsKey(p.getUniqueId()) && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
         hud(p);
@@ -348,9 +356,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(!(sender instanceof ConsoleCommandSender)) { sender.sendMessage("Teacher console only."); return true; }
         if(!ready) { sender.sendMessage("Economy initialization failed; see logs."); return true; }
         if(args.length==1 && args[0].equalsIgnoreCase("setup")) {
-            installSign(-3,"land","LAND OFFICE", "Browse plots",sender);
-            installSign(0,"market","RESOURCE MARKET","Sell materials",sender);
-            installSign(3,"supplies","SUPPLY STORE","Buy material packs",sender);
+            setupVendors(sender);
             return true;
         }
         if(args.length==3 && args[0].equalsIgnoreCase("credit")) {
@@ -364,21 +370,71 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         }
         return false;
     }
-    private void installSign(int dx,String kind,String title,String detail,CommandSender sender) {
+    private void setupVendors(CommandSender sender) {
+        // Repeat-safe on every startup. Never reset the origin, balances, plots or world.
+        String[][] vendors={{"land","LAND OFFICE","Browse plots"},{"market","RESOURCE MARKET","Sell materials"},{"supplies","SUPPLY STORE","Buy material packs"}};
+        for(int i=0;i<vendors.length;i++) {
+            String[] vendor=vendors[i];
+            try { installSign((i-1)*3,vendor[0],vendor[1],vendor[2],sender); }
+            catch(RuntimeException ex) {
+                getLogger().log(java.util.logging.Level.WARNING,"Could not install "+vendor[1]+"; economy setup can retry without resetting data.",ex);
+            }
+        }
+    }
+    private List<int[]> vendorColumns(int dx) {
+        List<int[]> columns=new ArrayList<>();
         int x=ledger.originX+dx,z=ledger.originZ+3;
-        for(int y=world.getMinHeight()+1;y<world.getMaxHeight();y++) {
-            Block b=world.getBlockAt(x,y,z);
-            if(b.getState() instanceof Sign s && kind.equals(s.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING))) { sender.sendMessage(title+" already exists at "+x+" "+y+" "+z); return; }
+        for(int radius=0;radius<=4;radius++) {
+            for(int dz=-radius;dz<=radius;dz++) for(int offset=-radius;offset<=radius;offset++) {
+                if(Math.max(Math.abs(offset),Math.abs(dz))==radius) columns.add(new int[]{x+offset,z+dz});
+            }
         }
-        int y=world.getHighestBlockYAt(x,z)+1;
-        if(y>=world.getMaxHeight() || y<1 || !world.getBlockAt(x,y-1,z).getType().isSolid() || !world.getBlockAt(x,y,z).getType().isAir()) {
-            sender.sendMessage("No safe sign location for "+title+" at "+x+", "+z+". Prepare ground and rerun setup."); return;
+        return columns;
+    }
+    private boolean safeFloor(Block floor) {
+        String type=floor.getType().name();
+        return floor.getType().isSolid() && !type.endsWith("_LEAVES") && !type.endsWith("_LOG") &&
+            !type.endsWith("_WOOD") && !type.equals("CACTUS") && !type.equals("MAGMA_BLOCK") &&
+            !type.equals("POWDER_SNOW");
+    }
+    private boolean canReachSign(int x,int y,int z) {
+        int[][] directions={{1,0},{-1,0},{0,1},{0,-1}};
+        for(int[] d:directions) {
+            int nx=x+d[0], nz=z+d[1];
+            if(safeFloor(world.getBlockAt(nx,y-1,nz)) && world.getBlockAt(nx,y,nz).getType().isAir()
+                && world.getBlockAt(nx,y+1,nz).getType().isAir()) return true;
         }
-        Block block=world.getBlockAt(x,y,z);
-        block.setType(Material.OAK_SIGN);
-        Sign sign=(Sign)block.getState();
-        sign.setLine(0,"§6"+title); sign.setLine(1,detail); sign.setLine(2,"Right-click");
-        sign.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind); sign.setWaxed(true); sign.update(true,false);
-        sender.sendMessage(title+" installed at "+x+" "+y+" "+z);
+        return false;
+    }
+    private void installSign(int dx,String kind,String title,String detail,CommandSender sender) {
+        List<int[]> columns=vendorColumns(dx);
+        // Check all candidate positions for an existing tagged sign before creating one.
+        // Includes the original exact locations from the previous manual setup.
+        for(int[] column:columns) {
+            int x=column[0],z=column[1];
+            for(int y=world.getMinHeight()+1;y<world.getMaxHeight();y++) {
+                Block b=world.getBlockAt(x,y,z);
+                if(b.getType().name().endsWith("_SIGN") && b.getState() instanceof Sign s &&
+                   kind.equals(s.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING))) {
+                    sender.sendMessage(title+" ready at "+x+" "+y+" "+z); return;
+                }
+            }
+        }
+        for(int[] column:columns) {
+            int x=column[0],z=column[1];
+            int y=world.getHighestBlockYAt(x,z,HeightMap.MOTION_BLOCKING_NO_LEAVES)+1;
+            if(y<world.getMinHeight()+1 || y+1>=world.getMaxHeight() || y<1 ||
+                !safeFloor(world.getBlockAt(x,y-1,z)) || !world.getBlockAt(x,y,z).getType().isAir() ||
+                !world.getBlockAt(x,y+1,z).getType().isAir() || !canReachSign(x,y,z)) continue;
+            Block block=world.getBlockAt(x,y,z);
+            block.setType(Material.OAK_SIGN,false);
+            Sign sign=(Sign)block.getState();
+            sign.setLine(0,"§6"+title); sign.setLine(1,detail); sign.setLine(2,"Right-click");
+            sign.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind); sign.setWaxed(true);
+            if(sign.update(true,false)) { sender.sendMessage(title+" installed at "+x+" "+y+" "+z); return; }
+            // Restore the air cell we created if the sign could not be committed.
+            block.setType(Material.AIR,false);
+        }
+        sender.sendMessage("No safe sign location for "+title+" near settlement spawn. Prepare safe ground and run economy setup from the console.");
     }
 }

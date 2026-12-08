@@ -43,6 +43,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     @Override public void onEnable() {
         saveDefaultConfig();
         Bukkit.getPluginManager().registerEvents(this,this);
+        String stage="configuration";
         try {
             // Bukkit's explicit getLong(path, default) bypasses bundled defaults; copy
             // new keys into old configs before validating the migrated settings.
@@ -58,20 +59,26 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             free=getConfig().getInt("free-placements"); animalLimit=getConfig().getInt("animals-per-day");
             if(free<0 || free>1000 || animalLimit<0 || animalLimit>100) throw new IllegalArgumentException("Invalid daily limits");
             if(landRate>1_000_000) throw new IllegalArgumentException("Land price too high");
+            stage="persistent ledger";
             ledger=new Ledger(getDataFolder().toPath().resolve("ledger.yml"),world.getSpawnLocation().getBlockX(),world.getSpawnLocation().getBlockZ());
             plots=ledger.plots;
             vendorKey=new NamespacedKey(this,"vendor");
+            stage="shop catalog";
             Market market=new Market();
             sell.putAll(market.sell);
             market.buy.forEach((m,p)->packs.put(m,new Pack(p.quantity(),p.cents())));
+            stage="town data";
             town=new Town(this,world,ledger,vendorKey);
             frontier=new Frontier(this,world);
             // Old identity-reviewed values are intentionally ignored. They were acknowledgements,
             // not authentication. Keep server access/identity policy outside the gameplay plugin.
             if(!Bukkit.getOnlineMode()) getLogger().warning("Offline-mode identities are not authenticated by Minecraft Economy. Use a restricted, backed-up playtest; public usernames can be impersonated. Do not grant in-game operator privileges.");
             if(!Bukkit.getOperators().isEmpty()) getLogger().warning("Player operators are configured. Use the local console instead, especially with offline identities.");
+            stage="town generation and map setup";
             town.setup();
+            stage="wilderness rules";
             frontier.start();
+            stage="HUD scheduler";
             Bukkit.getScheduler().runTaskTimer(this,()->{
                 if(!ready) return;
                 for(Player player:Bukkit.getOnlinePlayers()) if(inWorld(player.getWorld())) hud(player);
@@ -79,7 +86,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             ready=true;
             getLogger().info("Minecraft Economy ready. Merchant setup is automatic; economy setup is only an optional console repair command.");
         } catch(Exception ex) {
-            getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed; logins locked to protect game state",ex);
+            getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed during "+stage+"; logins locked to protect game state",ex);
         }
     }
     @Override public void onDisable(){ready=false;if(frontier!=null)frontier.stop();}

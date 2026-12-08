@@ -47,3 +47,11 @@ packs:
   BRICKS: {quantity: 16, cents: 4000}
   OAK_FENCE: {quantity: 8, cents: 1800}
   TORCH: {quantity: 16, cents: 1600}
+
+# Playtest 2 replaces the old market catalogs with recipe-based Market.java prices.
+# Legacy sell-cents / packs remain harmless but are no longer used.
+settlement-v2:
+  lumber-limit: 64
+  excavation-fine-cents: 1000
+  placement-first-fine-cents: 500
+  placement-increment-cents: 200

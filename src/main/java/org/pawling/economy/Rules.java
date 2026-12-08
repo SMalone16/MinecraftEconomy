@@ -17,12 +17,19 @@ public final class Rules {
         return total;
     }
     public static String money(long cents) { return "$"+BigDecimal.valueOf(cents,2).toPlainString(); }
-    public record Plot(String id,int x,int z,int side) {
-        public Plot { if(side<1 || side%2==0) throw new IllegalArgumentException("odd side required"); }
-        public boolean contains(int bx,int bz) {
-            return Math.abs((long)bx-x)<=side/2 && Math.abs((long)bz-z)<=side/2;
-        }
-        public int squareFeet() { return Math.multiplyExact(Math.multiplyExact(side,side),9); }
+    public static final int MIN=-192, MAX=191;
+    public static boolean settlement(int x,int z) { return x>=MIN && x<=MAX && z>=MIN && z<=MAX; }
+    public static long labor(long ingredients) { return Math.addExact(ingredients,(ingredients+1)/2); }
+    public record Plot(String id,int x,int z,int width,int depth) {
+        public Plot(String id,int x,int z,int side) { this(id,x,z,side,side); }
+        public Plot { if(width<1 || depth<1 || width>64 || depth>64) throw new IllegalArgumentException("invalid parcel dimensions"); }
+        public int minX(){return x-width/2;} public int maxX(){return minX()+width-1;}
+        public int minZ(){return z-depth/2;} public int maxZ(){return minZ()+depth-1;}
+        public int side(){return width;} // legacy test helper
+        public boolean contains(int bx,int bz) {return bx>=minX() && bx<=maxX() && bz>=minZ() && bz<=maxZ();}
+        public boolean intersects(Plot p){return minX()<=p.maxX() && maxX()>=p.minX() && minZ()<=p.maxZ() && maxZ()>=p.minZ();}
+        public boolean inside(){return settlement(minX(),minZ()) && settlement(maxX(),maxZ());}
+        public int squareFeet() { return Math.multiplyExact(Math.multiplyExact(width,depth),9); }
         public long price(long rate) { return Math.multiplyExact(squareFeet(),rate); }
     }
     /** Twenty-four disjoint plots around the protected settlement, with natural terrain left intact. */
@@ -36,23 +43,41 @@ public final class Rules {
         }
         return List.copyOf(result);
     }
-    public record Account(long cents,long day,int placed,Set<UUID> hunted,String last) {
+    // Preserve the original plot generator for migration only. New lots are
+    // deterministic, rectangular, varied, separated, and excluded from existing deeds.
+    public static List<Plot> parcels(int townX,int townZ,List<Plot> owned) {
+        List<Plot> result=new ArrayList<>(owned);
+        Plot town=new Plot("town",townX,townZ,25,25);
+        Random rng=new Random(82473L);
+        int id=0;
+        for(int z=-160;z<=160;z+=40) for(int x=-160;x<=160;x+=40) {
+            int n=++id;
+            int w=n%4==0?17+2*rng.nextInt(6):7+2*rng.nextInt(4);
+            int d=n%4==0?29+2*rng.nextInt(4):15+2*rng.nextInt(5);
+            Plot p=new Plot("parcel-"+n,x+rng.nextInt(5)-2,z+rng.nextInt(5)-2,w,d);
+            if(p.inside() && !p.intersects(town) && result.stream().noneMatch(q->q.intersects(p))) result.add(p);
+        }
+        return List.copyOf(result);
+    }
+    public record Account(long cents,long day,int placed,Set<UUID> hunted,String last,int lumber) {
+        public Account(long cents,long day,int placed,Set<UUID> hunted,String last){this(cents,day,placed,hunted,last,0);}
+        public Account harvest(){return new Account(cents,day,placed,hunted,last,Math.addExact(lumber,1));}
         public Account {
-            if(cents<0 || cents>MAX_CENTS || day<0 || placed<0) throw new IllegalArgumentException("invalid account");
+            if(cents<0 || cents>MAX_CENTS || day<0 || placed<0 || lumber<0) throw new IllegalArgumentException("invalid account");
             hunted=Set.copyOf(hunted);
         }
         public Account atDay(long current) {
             return current>day?new Account(cents,current,0,Set.of(),last):this;
         }
         public Account change(long delta,String reason) {
-            return new Account(Math.addExact(cents,delta),day,placed,hunted,reason);
+            return new Account(Math.addExact(cents,delta),day,placed,hunted,reason,lumber);
         }
         public Account place(int n,long fine) {
-            return new Account(cents-fine,day,Math.addExact(placed,n),hunted,fine==0?last:"Construction fine "+money(fine));
+            return new Account(cents-fine,day,Math.addExact(placed,n),hunted,fine==0?last:"Construction fine "+money(fine),lumber);
         }
         public Account hunt(UUID animal) {
             Set<UUID> next=new HashSet<>(hunted); next.add(animal);
-            return new Account(cents,day,placed,next,last);
+            return new Account(cents,day,placed,next,last,lumber);
         }
     }
 }

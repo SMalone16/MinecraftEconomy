@@ -30,5 +30,21 @@ class RulesTest {
             assertTrue(Math.abs(x)>12 || Math.abs(z)>12); assertTrue(cells.add(x+":"+z));
         }
     }
+    @Test void newParcelsAreDisjointAndInsideNineMaps() {
+        var legacy=new Rules.Plot("plot-1",32,32,7);
+        var list=Rules.parcels(0,0,List.of(legacy));
+        assertTrue(list.size()>50); assertTrue(list.contains(legacy));
+        assertTrue(Rules.settlement(-192,191)); assertFalse(Rules.settlement(192,0));
+        for(int i=0;i<list.size();i++){
+            var p=list.get(i); assertTrue(p.inside()); assertTrue(p.width()<=64 && p.depth()<=64);
+            if(!p.equals(legacy)) assertNotEquals(p.width(),p.depth());
+            for(int j=i+1;j<list.size();j++) assertFalse(p.intersects(list.get(j)));
+        }
+        assertEquals(13500,Rules.labor(9000));
+    }
+    @Test void lumberPersistsUntilDayChanges() {
+        var a=new Rules.Account(10000,1,0,Set.of(),"start").harvest();
+        assertEquals(1,a.change(300,"sale").lumber());assertEquals(0,a.atDay(2).lumber());
+    }
     @Test void moneyIsExact() { assertEquals("$110.25",Rules.money(11025)); assertEquals("$0.01",Rules.money(1)); }
 }

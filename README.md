@@ -1,32 +1,44 @@
-# Minecraft Economy — Settlement (v0.1.0 prototype)
+# Minecraft Economy — Playtest 2: Settlement & Wilderness
 
-A Paper 1.21.11 / Java 21 plugin for TigerCraft's Eaglercraft 1.12.2 classroom client. No client modification. This first release is a balance playtest, not a production-ready economy. No prefabs, jobs, contracts, automated farms, or real money.
+## Goal
+To succeed, players:
+1. **Work / sell goods to earn money.**
+2. **Buy property.**
+3. **Build a house.**
 
-## Start a private playtest
-1. Back up the world, player data, and plugin data; use a fresh dedicated test Codespace/world with other classroom gameplay plugins disabled. Build with `mvn -B clean verify` or obtain the successful CI artifact. Install `MinecraftEconomy.jar` in Paper's plugins directory.
-2. Start the server with only Minecraft Economy selected (`CLASSROOM_PLUGINS=economy bash startup.sh` in TigerCraft). Existing configs, wallets and ownership are retained. The legacy `identity-reviewed` key is ignored even if false. No acknowledgement, config edit or extra restart is required. Server/proxy access and authentication policies still apply; offline usernames are **not authenticated**. Use restricted access, no in-game operators and a disposable/backed-up test environment until authentication is available.
-3. Three protected merchant signs (land office, resource exchange, supplies) are automatically found or installed near the stored settlement origin on startup. Safe nearby ground is preferred; existing tagged signs are reused and no terrain is flattened. If no suitable surface exists, prepare safe ground and use the optional console-only `economy setup` repair command. Login is blocked only if core initialization fails, not because a configuration acknowledgement is missing.
-4. Students need no commands. Sidebar shows wallet, free construction allowance, next marginal fine, hunting count, land status and in-game day. Action bar shows transactions/fines; menus use readable legacy paper icons. Teacher console can use `economy credit NAME DOLLARS` for recovery/assistance.
+This is an early civilization simulation for Math Lab: survey land using coordinates, compare prices and areas, gather resources, manufacture goods and use your earnings to settle. No real money, commands, prefab homes or formal jobs/contracts yet.
 
-## Initial balancing (all adjustable in config.yml)
-- $100 starting wallet; 24 natural plots in a grid around spawn, no teleport or terrain preview. Listing reveals only area and center X/Z; clicking opens price confirmation. One block is three **simulated** feet along each axis (9 ft² footprint), not an exact real-world conversion. Land $0.25/ft²; 7×7-block starter plot $110.25; 11×11 $272.25; 15×15 $506.25. Ownership is the full vertical column; other people's land and the public commons cannot be modified even for a fine. No auto-home or land resale.
-- Public wilderness: logs/wood, ores, selected crops and fruit-bearing blocks exempt. Other block breaks (including dirt and stone) cost $30 each; the action is denied if unaffordable. Owners excavate their own land for free.
-- Five placed blocks per in-game day **everywhere** (including private land). Sixth costs $25, seventh $40, eighth $55, then +$15 each; multiblock placements count actual affected cells and are all-or-nothing. Unaffordable actions are canceled. No refund for removing a placed block.
-- Three distinct food animals attacked per day, not three hits. Further hits to already-counted animals allowed; fourth distinct animal is blocked. Melee and player arrows counted; no hunting in other people's land or town. Non-food passive animals protected. Sleeping and portal travel disabled; day based on persistent Overworld full time (about 20 active minutes per day at 20 TPS).
-- Sell logs for $3, coal $5, raw iron $7, diamond $35, assorted crops $1–3. Sell quantities 1/8/32. Material packs: 16 planks $18, 16 cobblestone $20, 16 glass $28, 16 bricks $40, 8 fences $18, 16 torches $16. Packs not directly accepted by market. No automatic resource sales. Players can earn funds even with a zero balance through legal harvesting; exposed ores and caves avoid excavation fines.
-- Settlement town commons is a 25×25 protected footprint. The 24 plots are separated by wilderness. No world flattening or forced prefab creation.
+## First launch
+Use a dedicated, backed-up world and run `CLASSROOM_PLUGINS=economy bash startup.sh` in the TigerCraft server. Use /js/ in the browser. The Paper 1.21.11 / Java 21 target and declared plugin version 0.1.0 remain unchanged for the classroom selector. No identity-reviewed edit, manual setup or extra restart. Offline usernames are not authenticated; restrict access, remove operator permissions and use a disposable classroom test environment.
 
-## Startup compatibility patch
-Uses `AsyncPlayerPreLoginEvent` for genuine initialization failures instead of the legacy `PlayerLoginEvent` hook that caused Paper's HorriblePlayerLoginEventHack warning. Does not override another plugin's denied login. Keeps the Paper 1.21.11 / Java 21 target and runtime plugin version 0.1.0 to match the existing classroom catalog, including the server's ViaVersion/ViaBackwards 5.12.3 update. The loopback/backend operator hardening in the server is independent of this plugin; it does not provide account authentication.
+**Important migration:** The new town deliberately rebuilds the original protected 25×25 commons (never private parcels); it sets world spawn inside the new town. Back up world/player data and plugin data together before updating. Schema 1 wallets and exact purchased plot boundaries are retained, with a ledger-v1-backup.yml and persisted schema 2 rectangles. Unpurchased legacy lots are replaced. A legacy town/deed outside the new economy square stops initialization rather than silently relocating ownership. For a fresh map with town at (0,0), use a new test world. Do not delete an existing ledger to fix an error.
 
-## Architecture and growth
-`Rules` is pure arithmetic/geometry. `Ledger` owns persisted account/plot state and atomic snapshot replacement. `EconomyPlugin` binds Paper events, vendors and HUD. Add future jobs/contracts/farms as services that share the ledger and use named transaction reasons; do not create parallel wallets. Integer cents avoid rounding errors. Plot geometry is deterministic from stored origin; changing that layout requires a data migration. Current storage is small-classroom YAML, synchronous for each committed change, not a general database. Profile before expanding; move to a transactional database if measured tick latency requires it.
+## Town and land
+- Land office: a wooden room with a north-up, 3×3 wall of locked filled maps, surveying actual terrain in batches. Each unzoomed map covers 128×128 blocks; total 384×384, X/Z −192 through 191 inclusive. The first survey may take several minutes and temporarily show blank portions; cached on disk after completion. Parcel markers and initial walls populate after surveying to avoid synchronous generation spikes. Maps are a static survey, not live building updates. The map wall uses standard item frames for legacy-client compatibility.
+- General store: one building, separate buy/sell signs, shared crafting tables and furnaces. Furnaces are shared, so do not leave valuable items unattended. Town is protected against block edits.
+- New parcels are varied rectangular lots, none more than 64 blocks per side; purchased legacy squares are grandfathered. Listing shows only area and center X/Z; price on confirmation. No teleport, terrain description or resource preview. Simulated scale is 3 ft per block, 9 ft² per footprint block; land $0.25/ft² by default.
+- Four corners receive fence-post signs. On purchase, cobblestone walls appear along the border in batches, without charging for them. The owner can remove them free; completed walls are not rebuilt on restart. Natural terrain is not flattened. Obstructions/steep terrain can leave gaps and markers may be on elevated surfaces; live terrain tests are required.
+- Owner can excavate free and outsiders cannot edit private property. Unowned land in the economy has excavation rules. Wilderness is outside the square.
 
-## Required live tests before classroom rollout
-- 20 Chromebook players on /js/: sidebar/action bar, all three menus, purchase race, inventory full, shift-click, disconnect/rejoin, correct plot boundaries, denied edits, arrows, and two day transitions.
-- Verify land price, exact balances, insufficient funds, multi-place block counting, no refund/duplicate sale, no free quota reset on reconnect, and safe handling of disk errors. Test empty-wallet recovery through logs.
-- Attempt indirect grief/loopholes: buckets, fire, explosions, pistons, crop trampling, growth, hanging entities, dispenser use, automated crafting, inventory transfers, mobs, item variants and legacy item mappings. Many risky mechanisms intentionally disabled; the prototype is not a comprehensive anti-cheat or region protection system. Other plugins can interfere with event cancellation and inventory.
-- Ledger commits are atomic snapshots, but **not transactional with Minecraft block/player saves**. A hard kill between writes can cause mismatch, and other plugins canceling a later event may leave a charge. Test alone and keep paired world/ledger backups; do not use real stakes. Monitor Spark MSPT and tune synchronous write performance.
-- Public port plus offline usernames is not safe for a persistent economy. No player command grants money or bypasses rules; however, server operator access still overrides vanilla mechanics. Secure authentication and access first.
+## Regional rules
+| Rule | Economy square | Wilderness |
+|---|---|---|
+| PvP | Blocked (including cross-border direct/projectile attacks) | Enabled |
+| Death | Keep inventory and XP | Drop inventory and normal XP |
+| Hostile mobs | Spiders only, 25% HP and damage; other hostiles removed | 2× HP and attack damage; extra daylight creepers/spiders |
+| Building | First 5/day free; $5, $7, $9... thereafter | Free |
+| Excavating | $10 per ordinary unowned block, except exempt resources/vegetation | Free |
+| Lumber | 64 harvested log/wood blocks per player per Minecraft day, across both regions | Same |
+| Hunting | 3 distinct food animals attacked/day | Unrestricted |
+Flowers, foliage, grass, saplings, crops and ores are exempt from excavation fines. No money means an unaffordable action is canceled. Existing starting balance $100 and land rate are retained; the new fine values live in settlement-v2 config keys. A day remains 24,000 world ticks, sleep disabled. Portals remain disabled. Indirect environmental damage, potion effects and boundary interactions need live testing; not a general anti-cheat.
 
-CI runs unit tests and publishes a JAR on main only after a successful build. Unit tests do not establish live client compatibility or economic balance.
+## Store and labor
+Prices are cents internally. Sell logs $3, coal $15, raw copper $10, raw iron $25, diamond $5,000. Diamonds may not be accessible in the stable 1.12 browser client; the price does not add diamond deposits. Copper and other post-1.12 item icons depend on protocol mapping. Native item icons replace paper except land deeds. Large catalogs have page arrows.
+
+Crafted goods use a curated recipe cost plus 50% labor divided by output quantity (round down to cents). Smelted iron is $30, including a $5 fuel/processing allowance; a bucket costs 3×$30 = $90 in inputs, plus $45 labor = **$135** resale. The allowance models one $15 coal across those three ingots; actual vanilla fuel usage can differ. Many tools, armor, weapons, processed building goods and foods are supported; not every Minecraft recipe is priced. Retail has a markup; avoid compression/decompression price loops and cheap ingredient resale. Only plain undamaged/unenchanted goods match the shop. Shop price table is in Market.java; old config sell-cents/packs entries are ignored. No formal employment yet.
+
+## Tests and maintenance
+- `mvn -B clean verify` runs arithmetic, geometry, startup and quota regression tests. GitHub Actions publishes dist/MinecraftEconomy.jar only after main builds pass.
+- Live playtest: check shop icons and pagination, map orientation/coverage on /js/, corner signs, walls on steep land, migration, PvP in both directions, projectile boundary, death drops, monster HP/damage and day spawning, 64-log reset, crafting and smelting resale, full inventory and simultaneous purchases. Check day transitions, crash recovery and server tick time with Spark.
+- Shared furnace contents, indirect griefing, taming, potion/projectile edge cases and arbitrary recipe arbitrage are not fully secured. The ledger is atomic but not transactional with world/inventory saves. Keep paired backups; do not use public unauthenticated identities.
+- `economy setup` is a console-only repair/initialization retry; `economy credit NAME DOLLARS` is console-only teacher assistance.

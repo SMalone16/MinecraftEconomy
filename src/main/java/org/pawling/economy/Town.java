@@ -27,6 +27,10 @@ final class Town {
     private final Deque<Runnable> work=new ArrayDeque<>();
     private final Set<String> pending=new HashSet<>();
     private boolean mapStarted;
+    private final Set<Long> roads=new HashSet<>();
+    private boolean roadsQueued;
+    private final NamespacedKey defenderKey;
+    private static final int OUTPOST_X=212,OUTPOST_Z=0;
     private final byte[] pixels=new byte[384*384];
     private int revision;
     private int mapChunk;
@@ -36,6 +40,7 @@ final class Town {
     Town(JavaPlugin plugin,World world,Ledger ledger,NamespacedKey vendorKey) throws Exception {
         this.plugin=plugin;this.world=world;this.ledger=ledger;this.vendorKey=vendorKey;
         frameKey=new NamespacedKey(plugin,"town_map");markerKey=new NamespacedKey(plugin,"parcel_marker");
+        defenderKey=new NamespacedKey(plugin,"town_defender");
         statePath=plugin.getDataFolder().toPath().resolve("town-v2.yml");
         pixelsPath=plugin.getDataFolder().toPath().resolve("town-map-v2.bin");
         if(Files.exists(statePath))state.load(statePath.toFile());
@@ -89,12 +94,152 @@ final class Town {
             world.setSpawnLocation(x(0),y+1,z(7));
             state.set("built",true);save();
         } else y=state.getInt("floor");
+        buildGuilds(y);
         installMaps(y);
+        planRoads();
+        ensureGolems();
+        Bukkit.getScheduler().runTaskLater(plugin,()->{if(plugin.isEnabled())ensureGolems();},100L);
         for(Rules.Plot p:ledger.plots){
             enqueueCorners(p);
             if(ledger.owners.containsKey(p.id()))enqueueWall(p);
         }
         plugin.getLogger().info("Town ready at "+x(0)+", "+z(0)+". Terrain survey and parcel markers populate in batches.");
+    }
+    int floor(){return state.getInt("floor");}
+    boolean farm(Location l){return l.getWorld().equals(world) && l.getBlockX()>=x(-11) && l.getBlockX()<=x(-7) && l.getBlockZ()>=z(7) && l.getBlockZ()<=z(11) && l.getBlockY()>=floor() && l.getBlockY()<=floor()+2;}
+    boolean road(Location l){return roads.contains(key(l.getBlockX(),l.getBlockZ()));}
+    private long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
+    String parcelSign(Block b){
+        if(b.getState() instanceof Sign s)return s.getPersistentDataContainer().get(markerKey,PersistentDataType.STRING);
+        return null;
+    }
+    String vendor(Entity e){return e.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);}
+    boolean defender(Entity e){return e.getPersistentDataContainer().has(defenderKey,PersistentDataType.BYTE);}
+    Location armory(){return new Location(world,x(9)+0.5,floor()+1,z(8)+0.5);}
+    Location spawn(){return new Location(world,x(0)+0.5,floor()+1,z(7)+0.5);}
+    Location outpost(){
+        int y=state.getInt("outpost-y",Integer.MIN_VALUE);
+        if(y==Integer.MIN_VALUE){
+            y=Math.max(world.getSeaLevel()+1,world.getHighestBlockYAt(OUTPOST_X,OUTPOST_Z,HeightMap.MOTION_BLOCKING_NO_LEAVES));
+            y=Math.min(world.getMaxHeight()-5,y);
+            for(int xx=OUTPOST_X-3;xx<=OUTPOST_X+3;xx++)for(int zz=OUTPOST_Z-3;zz<=OUTPOST_Z+3;zz++){
+                world.getBlockAt(xx,y,zz).setType(Material.COBBLESTONE,false);
+                for(int h=1;h<=3;h++)world.getBlockAt(xx,y+h,zz).setType(Material.AIR,false);
+            }
+            for(int dx:new int[]{-3,3})for(int dz:new int[]{-3,3})world.getBlockAt(OUTPOST_X+dx,y+1,OUTPOST_Z+dz).setType(Material.TORCH,false);
+            state.set("outpost-y",y);save();
+        }
+        return new Location(world,OUTPOST_X+0.5,y+1,OUTPOST_Z+0.5);
+    }
+    private void buildGuilds(int y){
+        if(!state.getBoolean("guilds-v3")){
+            // The old shop was on protected commons; leave the land office and map intact.
+            for(int dx=1;dx<=12;dx++)for(int dz=-12;dz<=12;dz++){
+                put(dx,y,dz,Material.STONE_BRICKS);
+                for(int h=1;h<=6;h++)put(dx,y+h,dz,Material.AIR);
+            }
+            // Two separate stands with roof, counter and resident vendor.
+            stall(2,6,-10,-6,y,Material.GREEN_WOOL,"market","SELL GOODS");
+            stall(8,12,-10,-6,y,Material.BLUE_WOOL,"supplies","BUY GOODS");
+            guild(1,5,-3,1,y,Job.LUMBERJACK,Material.SPRUCE_PLANKS,Material.CRAFTING_TABLE,Material.CRAFTING_TABLE);
+            guild(7,11,-3,1,y,Job.HUNTER,Material.RED_WOOL,Material.FURNACE,Material.CRAFTING_TABLE);
+            guild(1,5,5,10,y,Job.MINER,Material.COBBLESTONE,Material.FURNACE,Material.FURNACE);
+            guild(7,11,5,10,y,Job.WARRIOR,Material.GRAY_WOOL,Material.GRINDSTONE,Material.CRAFTING_TABLE);
+            guild(-11,-7,3,6,y,Job.FARMER,Material.GREEN_WOOL,Material.COMPOSTER,Material.CRAFTING_TABLE);
+            for(int dx=-11;dx<=-7;dx++)for(int dz=7;dz<=11;dz++){
+                put(dx,y,dz,dx==-9 && dz==9?Material.WATER:Material.FARMLAND);
+                if(!(dx==-9 && dz==9))put(dx,y+1,dz,Material.WHEAT);
+            }
+            // Beacon at horizontal world origin on a complete iron base.
+            for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)put(dx,y,dz,Material.IRON_BLOCK);
+            put(0,y+1,0,Material.BEACON);
+            for(int h=y+2;h<world.getMaxHeight();h++){
+                Block beam=b(0,h,0);
+                if(!beam.getType().isAir())beam.setType(Material.AIR,false);
+            }
+            world.setSpawnLocation(x(0),y+1,z(7));
+            state.set("guilds-v3",true);save();
+        }
+        ensureVendor(4,y+1,-8,"market","Sell goods");
+        ensureVendor(10,y+1,-8,"supplies","Buy goods");
+    }
+    private void stall(int x1,int x2,int z1,int z2,int y,Material roof,String kind,String title){
+        for(int dx=x1;dx<=x2;dx++)for(int dz=z1;dz<=z2;dz++){
+            put(dx,y+3,dz,roof);
+            if((dx==x1 || dx==x2)&&(dz==z1 || dz==z2))for(int h=1;h<=2;h++)put(dx,y+h,dz,Material.OAK_FENCE);
+            if(dz==z2 && dx>x1 && dx<x2)put(dx,y+1,dz,Material.OAK_SLAB);
+        }
+        sign((x1+x2)/2,y+1,z2+1,kind,title,"Right-click");
+    }
+    private void guild(int x1,int x2,int z1,int z2,int y,Job job,Material roof,Material a,Material c){
+        for(int dx=x1;dx<=x2;dx++)for(int dz=z1;dz<=z2;dz++){
+            put(dx,y,dz,Material.OAK_PLANKS);put(dx,y+4,dz,roof);
+            if((dx==x1 || dx==x2)&&(dz==z1 || dz==z2))for(int h=1;h<=3;h++)put(dx,y+h,dz,Material.OAK_LOG);
+        }
+        put(x1+1,y+1,z1+1,a);put(x2-1,y+1,z1+1,c);
+        if(job==Job.MINER){put(x1+1,y+1,z1+2,Material.BLAST_FURNACE);put(x2-1,y+1,z1+2,Material.FURNACE);}
+        sign((x1+x2)/2,y+1,z1,"job:"+job.name(),job.hall,"Join / trade");
+    }
+    private void ensureVendor(int dx,int y,int dz,String kind,String title){
+        Location loc=new Location(world,x(dx)+0.5,y,z(dz)+0.5);
+        for(Entity e:world.getNearbyEntities(loc,2,2,2))if(e instanceof Villager && kind.equals(vendor(e)))return;
+        world.spawn(loc,Villager.class,v->{v.setAI(false);v.setInvulnerable(true);v.setPersistent(true);v.setSilent(true);v.setCustomName(title);v.setCustomNameVisible(true);v.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind);});
+    }
+    void ensureGolems(){
+        for(Entity e:world.getNearbyEntities(spawn(),25,12,25))if(defender(e) && e instanceof IronGolem && !e.isDead())return;
+        for(int dx:new int[]{-2,6})world.spawn(new Location(world,x(dx)+0.5,floor()+1,z(3)+0.5),IronGolem.class,g->{g.setPlayerCreated(true);g.setPersistent(true);g.setInvulnerable(true);g.getPersistentDataContainer().set(defenderKey,PersistentDataType.BYTE,(byte)1);});
+    }
+    // BFS on aligned 2x2 cells, sharing road segments and never crossing deeds.
+    private boolean roadCell(int xx,int zz){
+        for(int dx=0;dx<2;dx++)for(int dz=0;dz<2;dz++){
+            int ax=xx+dx,az=zz+dz;
+            if(!Rules.settlement(ax,az) || (Math.abs(ax-x(0))<=12 && Math.abs(az-z(0))<=12))return false;
+            if(ledger.plots.stream().anyMatch(p->p.contains(ax,az)))return false;
+        }
+        return true;
+    }
+    private boolean adjacent(Rules.Plot p,int xx,int zz){
+        return (xx+2==p.minX() || xx==p.maxX()+1) && zz<=p.maxZ() && zz+1>=p.minZ()
+            || (zz+2==p.minZ() || zz==p.maxZ()+1) && xx<=p.maxX() && xx+1>=p.minX()
+            || (xx+3==p.minX() || xx==p.maxX()+2) && zz<=p.maxZ() && zz+1>=p.minZ()
+            || (zz+3==p.minZ() || zz==p.maxZ()+2) && xx<=p.maxX() && xx+1>=p.minX();
+    }
+    private void planRoads(){
+        if(roadsQueued)return;roadsQueued=true;
+        int sx=x(13),sz=z(2);
+        if(!roadCell(sx,sz))return;
+        long root=key(sx,sz);
+        Map<Long,Long> parent=new HashMap<>();Deque<Long> queue=new ArrayDeque<>();
+        parent.put(root,root);queue.add(root);
+        Map<String,Long> endpoints=new HashMap<>();
+        while(!queue.isEmpty() && endpoints.size()<ledger.plots.size()){
+            long k=queue.removeFirst();int xx=(int)(k>>32),zz=(int)k;
+            for(Rules.Plot p:ledger.plots)if(adjacent(p,xx,zz))endpoints.putIfAbsent(p.id(),k);
+            for(int[] delta:new int[][]{{2,0},{-2,0},{0,2},{0,-2}}){
+                int nx=xx+delta[0],nz=zz+delta[1];long n=key(nx,nz);
+                if(!parent.containsKey(n) && roadCell(nx,nz)){parent.put(n,k);queue.add(n);}
+            }
+        }
+        for(long k:endpoints.values()){
+            while(true){
+                int xx=(int)(k>>32),zz=(int)k;
+                for(int dx=0;dx<2;dx++)for(int dz=0;dz<2;dz++)roads.add(key(xx+dx,zz+dz));
+                if(k==root)break;k=parent.get(k);
+            }
+        }
+        if(endpoints.size()!=ledger.plots.size())plugin.getLogger().warning("Could not route all parcel roads without crossing existing deeds.");
+        if(!state.getBoolean("roads-v3")){
+            for(long k:roads)work.add(()->roadBlock((int)(k>>32),(int)k));
+            work.add(()->{state.set("roads-v3",true);save();});
+        }
+    }
+    private void roadBlock(int xx,int zz){
+        Block top=world.getHighestBlockAt(xx,zz,HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        String n=top.getType().name();
+        if(top.getType()==Material.DIRT_PATH)return;
+        // Never replace constructed blocks or trees; natural obstructions can be cleared by the teacher.
+        if(n.contains("GRASS") || n.contains("DIRT") || n.contains("SAND") || n.equals("GRAVEL") || n.equals("STONE") || n.equals("SNOW_BLOCK") || n.equals("WATER"))
+            top.setType(Material.DIRT_PATH,false);
     }
     private void building(int x1,int x2,int z1,int z2,int y,boolean land){
         for(int dz=z1;dz<=z2;dz++)for(int dx=x1;dx<=x2;dx++){
@@ -215,7 +360,7 @@ final class Town {
         post.setType(Material.OAK_FENCE,false);
         Block signBlock=post.getRelative(BlockFace.UP);signBlock.setType(Material.OAK_SIGN,false);
         Sign s=(Sign)signBlock.getState();s.setLine(0,"Parcel "+p.id().replace("parcel-","").replace("plot-","L"));
-        s.setLine(1,p.squareFeet()+" ft2");s.setLine(2,"X:"+x+" Z:"+z);s.setLine(3,"Boundary");
+        s.setLine(1,p.squareFeet()+" ft2");s.setLine(2,"X:"+x+" Z:"+z);s.setLine(3,"Click to buy");
         s.setWaxed(true);s.getPersistentDataContainer().set(markerKey,PersistentDataType.STRING,p.id());s.update(true,false);
     }
     boolean unownedMarker(Block block){
@@ -232,6 +377,7 @@ final class Town {
         for(int x=p.minX();x<=p.maxX();x++)for(int z=p.minZ();z<=p.maxZ();z++){
             if(x!=p.minX() && x!=p.maxX() && z!=p.minZ() && z!=p.maxZ())continue;
             if((x==p.minX() || x==p.maxX()) && (z==p.minZ() || z==p.maxZ()))continue;
+            if(roads.contains(key(x-1,z)) || roads.contains(key(x+1,z)) || roads.contains(key(x,z-1)) || roads.contains(key(x,z+1)))continue;
             final int xx=x,zz=z;work.add(()->{
                 Block b=surfaceAir(xx,zz);
                 // Avoid stacking a second wall after an interrupted queue.

@@ -14,7 +14,7 @@ final class RecipeMarket {
         if(m.isLegacy() || !m.isItem() || m.isAir())return false;
         String n=m.name();
         return !n.endsWith("_SPAWN_EGG") && !n.contains("COMMAND_BLOCK") && !n.contains("STRUCTURE_") &&
-            !Set.of("BEDROCK","BARRIER","LIGHT","DEBUG_STICK","JIGSAW","KNOWLEDGE_BOOK","END_PORTAL_FRAME","REINFORCED_DEEPSLATE","SPAWNER","TRIAL_SPAWNER","VAULT","BUNDLE","TNT","TNT_MINECART").contains(n) && !n.endsWith("SHULKER_BOX") && !n.endsWith("_BUNDLE");
+            !Set.of("BEDROCK","BARRIER","LIGHT","DEBUG_STICK","JIGSAW","KNOWLEDGE_BOOK","END_PORTAL_FRAME","REINFORCED_DEEPSLATE","SPAWNER","TRIAL_SPAWNER","VAULT").contains(n);
     }
     private static List<Material> options(RecipeChoice c){
         if(c instanceof RecipeChoice.MaterialChoice mc)return mc.getChoices();
@@ -44,7 +44,7 @@ final class RecipeMarket {
         for(Formula f:fs){crafted.add(f.output());if(f.inputs().stream().allMatch(l->l.size()==1 && l.get(0)==f.inputs().getFirst().getFirst()))one.computeIfAbsent(f.output(),k->EnumSet.noneOf(Material.class)).add(f.inputs().getFirst().getFirst());}
         for(var e:one.entrySet())for(Material in:e.getValue())if(one.getOrDefault(in,Set.of()).contains(e.getKey())){reversible.add(in);reversible.add(e.getKey());}
         Map<Material,Double> cost=new EnumMap<>(Material.class);
-        sell.forEach((m,c)->{if(allowed(m) && !crafted.contains(m))cost.put(m,(double)c);});
+        sell.forEach((m,c)->{if(allowed(m))cost.put(m,(double)c);});
         // Seed natural and loot inputs, but let recipes determine crafted-only materials.
         for(Material m:Material.values())if(allowed(m) && !crafted.contains(m))cost.putIfAbsent(m,fallback(m));
         relax(fs,cost);

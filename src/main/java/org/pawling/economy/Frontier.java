@@ -20,7 +20,7 @@ final class Frontier implements Listener {
     boolean safe(Location l){return world.equals(l.getWorld()) && Rules.settlement(l.getBlockX(),l.getBlockZ());}
     private boolean relevant(Entity e){return world.equals(e.getWorld());}
     private boolean hostile(Entity e){return e instanceof Monster || e instanceof Slime || e instanceof Phantom || e instanceof Ghast;}
-    private boolean spider(Entity e){return e.getType()==EntityType.SPIDER;}
+    private boolean spider(Entity e){return e.getType()==EntityType.SPIDER || e.getType()==EntityType.CAVE_SPIDER;}
     void start(){
         previousPvp=world.getGameRuleValue(GameRules.PVP);world.setGameRule(GameRules.PVP,true);
         Bukkit.getPluginManager().registerEvents(this,plugin);
@@ -64,9 +64,16 @@ final class Frontier implements Listener {
             return;
         }
         if(hostile(src)){
+            if(e.getEntity() instanceof Player && (safe(src.getLocation()) || safe(e.getEntity().getLocation()))){e.setCancelled(true);return;}
             if(safe(e.getEntity().getLocation()) && !spider(src)){e.setCancelled(true);return;}
             e.setDamage(e.getDamage()*(safe(src.getLocation())?0.25:2));
         }
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void target(EntityTargetLivingEntityEvent e){
+        if(!relevant(e.getEntity()) || !(e.getTarget() instanceof Player))return;
+        if((hostile(e.getEntity()) || e.getEntity() instanceof IronGolem) &&
+            (safe(e.getEntity().getLocation()) || safe(e.getTarget().getLocation())))e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void splash(PotionSplashEvent e){
@@ -93,6 +100,7 @@ final class Frontier implements Listener {
         for(LivingEntity mob:world.getLivingEntities()){
             if(!hostile(mob))continue;
             if(safe(mob.getLocation()) && !spider(mob)){mob.remove();continue;}
+            if(safe(mob.getLocation()) && mob instanceof Mob m && m.getTarget() instanceof Player)m.setTarget(null);
             scale(mob,safe(mob.getLocation())?0.25:2);
         }
         // Vanilla night spawns still occur. Supplement daylight in loaded chunks only,

@@ -50,6 +50,10 @@ packs:
 
 # Playtest 2 replaces the old market catalogs with recipe-based Market.java prices.
 # Legacy sell-cents / packs remain harmless but are no longer used.
+# New key ensures existing playtest configs get the reduced default.
+settlement-v3:
+  excavation-fine-cents: 100
+  sapling-boost-ticks: 340
 settlement-v2:
   lumber-limit: 64
   excavation-fine-cents: 1000

@@ -22,6 +22,7 @@ final class Market {
                 buy.put(mat,pack);
             }
         });
+        RecipeMarket.expand(sell,buy);
     }
     // Pure arithmetic/catalog construction; no server or registries required.
     static final class Catalog {

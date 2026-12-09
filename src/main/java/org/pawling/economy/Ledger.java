@@ -12,8 +12,10 @@ import java.util.*;
 final class Ledger {
     final Map<UUID,Rules.Account> accounts=new HashMap<>();
     final Map<String,UUID> owners=new HashMap<>();
+    final Map<UUID,Job> jobs=new HashMap<>();
     final int originX,originZ;
     final List<Rules.Plot> plots;
+    final List<Rules.Plot> retired=new ArrayList<>();
     private final Path path;
     Ledger(Path path,int x,int z) throws IOException,InvalidConfigurationException {
         this.path=path;
@@ -21,7 +23,7 @@ final class Ledger {
         YamlConfiguration yaml=new YamlConfiguration();
         if(Files.exists(path)) {
             yaml.load(path.toFile());
-            if((yaml.getInt("schema")!=1 && yaml.getInt("schema")!=2) || !yaml.isInt("origin.x") || !yaml.isInt("origin.z")) throw new IOException("Unsupported or damaged ledger");
+            if((yaml.getInt("schema")!=1 && yaml.getInt("schema")!=2 && yaml.getInt("schema")!=3) || !yaml.isInt("origin.x") || !yaml.isInt("origin.z")) throw new IOException("Unsupported or damaged ledger");
             originX=yaml.getInt("origin.x"); originZ=yaml.getInt("origin.z");
             ConfigurationSection a=yaml.getConfigurationSection("accounts");
             if(a!=null) for(String id:a.getKeys(false)) {
@@ -31,6 +33,8 @@ final class Ledger {
                 for(String h:yaml.getStringList(k+"hunted")) hunted.add(UUID.fromString(h));
                 accounts.put(UUID.fromString(id),new Rules.Account(yaml.getLong(k+"cents"),yaml.getLong(k+"day"),yaml.getInt(k+"placed"),hunted,yaml.getString(k+"last",""),yaml.getInt(k+"lumber",0)));
             }
+            ConfigurationSection jobSection=yaml.getConfigurationSection("jobs");
+            if(jobSection!=null) for(String id:jobSection.getKeys(false))jobs.put(UUID.fromString(id),Job.valueOf(jobSection.getString(id)));
             ConfigurationSection o=yaml.getConfigurationSection("owners");
             if(o!=null) for(String key:o.getKeys(false)) owners.put(key,UUID.fromString(o.getString(key)));
             if(yaml.getInt("schema")==1) {
@@ -49,7 +53,22 @@ final class Ledger {
                     String k="plots."+id+".";
                     loaded.add(new Rules.Plot(id,yaml.getInt(k+"x"),yaml.getInt(k+"z"),yaml.getInt(k+"width"),yaml.getInt(k+"depth")));
                 }
-                plots=List.copyOf(loaded);
+                if(yaml.getInt("schema")==2){
+                    List<Rules.Plot> retained=loaded.stream().filter(p->owners.containsKey(p.id())).toList();
+                    if(retained.size()>20)throw new IOException("More than twenty deeds exist; migration requires teacher review.");
+                    // Retain all purchased parcels plus the nearest existing unowned lots.
+                    List<Rules.Plot> selected=new ArrayList<>(retained);
+                    loaded.stream().filter(p->!owners.containsKey(p.id())).sorted(Comparator.comparingLong(p->(long)p.x()*p.x()+(long)p.z()*p.z())).limit(20-retained.size()).forEach(selected::add);
+                    plots=selected.size()==20?List.copyOf(selected):Rules.parcels(originX,originZ,selected);
+                    loaded.stream().filter(p->!plots.contains(p)).forEach(retired::add);
+                    Path backup=path.resolveSibling("ledger-v2-backup.yml");
+                    if(!Files.exists(backup))Files.copy(path,backup);
+                }else plots=List.copyOf(loaded);
+            }
+            ConfigurationSection old=yaml.getConfigurationSection("retired");
+            if(old!=null)for(String id:old.getKeys(false)){
+                String k="retired."+id+".";
+                retired.add(new Rules.Plot(id,yaml.getInt(k+"x"),yaml.getInt(k+"z"),yaml.getInt(k+"width"),yaml.getInt(k+"depth")));
             }
             Set<String> ids=new HashSet<>(); Rules.Plot commons=new Rules.Plot("town",originX,originZ,25,25);
             if(!commons.inside())throw new IOException("Town outside settlement");
@@ -59,7 +78,7 @@ final class Ledger {
             for(int i=0;i<plots.size();i++) for(int j=i+1;j<plots.size();j++)
                 if(plots.get(i).intersects(plots.get(j))) throw new IOException("Overlapping parcels");
             if(!ids.containsAll(owners.keySet()) || !accounts.keySet().containsAll(owners.values())) throw new IOException("Invalid plot ownership");
-            if(yaml.getInt("schema")==1) save();
+            if(yaml.getInt("schema")!=3) save();
         } else {
             originX=0; originZ=0; plots=Rules.parcels(0,0,List.of()); save();
         }
@@ -74,12 +93,21 @@ final class Ledger {
             throw failure;
         }
     }
+    boolean selectJob(UUID id,Job job) throws IOException {
+        if(jobs.containsKey(id))return false;
+        jobs.put(id,job);
+        try{save();return true;}catch(IOException|RuntimeException ex){jobs.remove(id);throw ex;}
+    }
     private void save() throws IOException {
         YamlConfiguration yaml=new YamlConfiguration();
-        yaml.set("schema",2); yaml.set("origin.x",originX); yaml.set("origin.z",originZ);
+        yaml.set("schema",3); jobs.forEach((id,job)->yaml.set("jobs."+id,job.name())); yaml.set("origin.x",originX); yaml.set("origin.z",originZ);
         for(Rules.Plot p:plots) {
             String k="plots."+p.id()+".";
             yaml.set(k+"x",p.x()); yaml.set(k+"z",p.z()); yaml.set(k+"width",p.width()); yaml.set(k+"depth",p.depth());
+        }
+        for(Rules.Plot p:retired){
+            String k="retired."+p.id()+".";
+            yaml.set(k+"x",p.x());yaml.set(k+"z",p.z());yaml.set(k+"width",p.width());yaml.set(k+"depth",p.depth());
         }
         for(var entry:accounts.entrySet()) {
             String k="accounts."+entry.getKey()+".";

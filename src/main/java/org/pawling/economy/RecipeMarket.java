@@ -27,7 +27,7 @@ final class RecipeMarket {
         while(recipes.hasNext()){
             Recipe r=recipes.next();
             ItemStack result=r.getResult();
-            if(!allowed(result.getType()))continue;
+            if(result==null || result.getAmount()<1 || !allowed(result.getType()))continue;
             List<RecipeChoice> choices=new ArrayList<>();boolean processing=false;
             if(r instanceof ShapedRecipe s){
                 for(String row:s.getShape())for(char ch:row.toCharArray())if(ch!=' ')choices.add(s.getChoiceMap().get(ch));
@@ -67,9 +67,23 @@ final class RecipeMarket {
         String n=m.name();
         if(n.equals("NETHERITE_SCRAP") || n.equals("ANCIENT_DEBRIS"))return 750000;
         if(n.contains("NETHER_STAR") || n.contains("ELYTRA"))return 1000000;
+        // Fortune drops can yield multiple resources per purchased ore block.
+        // Price the block above the highest normal harvest, not as cheap stone.
+        if(n.endsWith("DIAMOND_ORE"))return 2000000;
+        if(n.endsWith("EMERALD_ORE"))return 40000;
+        if(n.endsWith("LAPIS_ORE"))return 21600;
+        if(n.endsWith("REDSTONE_ORE"))return 2800;
+        if(n.endsWith("COPPER_ORE"))return 20000;
+        if(n.endsWith("IRON_ORE"))return 10000;
+        if(n.equals("NETHER_GOLD_ORE"))return 24000;
+        if(n.endsWith("GOLD_ORE"))return 14000;
+        if(n.endsWith("COAL_ORE"))return 6000;
+        if(n.endsWith("QUARTZ_ORE"))return 4000;
         if(n.endsWith("_ORE"))return 2500;
         if(n.endsWith("_LOG") || n.endsWith("_WOOD"))return 300;
         if(n.endsWith("_HEAD") || n.endsWith("_SKULL"))return 10000;
+        if(n.equals("LAVA_BUCKET") || n.equals("WATER_BUCKET") || n.endsWith("_BUCKET"))return 20000;
+        if(n.equals("QUARTZ"))return 1000;
         if(n.contains("BUCKET"))return 15000;
         if(n.endsWith("POTION"))return 1500;
         if(m.isEdible())return 250;

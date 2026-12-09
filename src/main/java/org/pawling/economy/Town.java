@@ -29,6 +29,7 @@ final class Town {
     private boolean mapStarted;
     private final Set<Long> roads=new HashSet<>();
     private boolean roadsQueued;
+    private final Set<String> retiredQueued=new HashSet<>();
     private final NamespacedKey defenderKey;
     private static final int OUTPOST_X=212,OUTPOST_Z=0;
     private final byte[] pixels=new byte[384*384];
@@ -96,6 +97,7 @@ final class Town {
         } else y=state.getInt("floor");
         buildGuilds(y);
         installMaps(y);
+        for(Rules.Plot retired:ledger.retired)retireMarkers(retired);
         planRoads();
         ensureGolems();
         Bukkit.getScheduler().runTaskLater(plugin,()->{if(plugin.isEnabled())ensureGolems();},100L);
@@ -133,6 +135,7 @@ final class Town {
     }
     private void buildGuilds(int y){
         if(!state.getBoolean("guilds-v3")){
+            state.set("migrated-layout",!ledger.retired.isEmpty());
             // The old shop was on protected commons; leave the land office and map intact.
             for(int dx=1;dx<=12;dx++)for(int dz=-12;dz<=12;dz++){
                 put(dx,y,dz,Material.STONE_BRICKS);
@@ -186,8 +189,8 @@ final class Town {
         world.spawn(loc,Villager.class,v->{v.setAI(false);v.setInvulnerable(true);v.setPersistent(true);v.setSilent(true);v.setCustomName(title);v.setCustomNameVisible(true);v.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind);});
     }
     void ensureGolems(){
-        for(Entity e:world.getNearbyEntities(spawn(),25,12,25))if(defender(e) && e instanceof IronGolem && !e.isDead())return;
-        for(int dx:new int[]{-2,6})world.spawn(new Location(world,x(dx)+0.5,floor()+1,z(3)+0.5),IronGolem.class,g->{g.setPlayerCreated(true);g.setPersistent(true);g.setInvulnerable(true);g.getPersistentDataContainer().set(defenderKey,PersistentDataType.BYTE,(byte)1);});
+        long defenders=world.getNearbyEntities(spawn(),25,12,25).stream().filter(e->defender(e) && e instanceof IronGolem && !e.isDead()).count();
+        for(int i=(int)Math.min(2,defenders);i<2;i++){int dx=i==0?-2:6;world.spawn(new Location(world,x(dx)+0.5,floor()+1,z(3)+0.5),IronGolem.class,g->{g.setPlayerCreated(true);g.setPersistent(true);g.setInvulnerable(true);g.getPersistentDataContainer().set(defenderKey,PersistentDataType.BYTE,(byte)1);});}
     }
     // BFS on aligned 2x2 cells, sharing road segments and never crossing deeds.
     private boolean roadCell(int xx,int zz){
@@ -220,7 +223,14 @@ final class Town {
                 if(!parent.containsKey(n) && roadCell(nx,nz)){parent.put(n,k);queue.add(n);}
             }
         }
-        for(long k:endpoints.values()){
+        for(var endpoint:endpoints.entrySet()){
+            long k=endpoint.getValue();
+            Rules.Plot plot=ledger.plots.stream().filter(p->p.id().equals(endpoint.getKey())).findFirst().orElseThrow();
+            int ex=(int)(k>>32),ez=(int)k;
+            int px=Math.max(plot.minX(),Math.min(plot.maxX(),ex)),pz=Math.max(plot.minZ(),Math.min(plot.maxZ(),ez));
+            if(!ledger.owners.containsKey(plot.id()) && !state.getBoolean("entry."+plot.id())){
+                work.add(()->{corner(plot,px,pz);state.set("entry."+plot.id(),true);save();});
+            }
             while(true){
                 int xx=(int)(k>>32),zz=(int)k;
                 for(int dx=0;dx<2;dx++)for(int dz=0;dz<2;dz++)roads.add(key(xx+dx,zz+dz));
@@ -233,10 +243,32 @@ final class Town {
             work.add(()->{state.set("roads-v3",true);save();});
         }
     }
+    private void retireMarkers(Rules.Plot p){
+        String id="retired."+p.id();
+        if(state.getBoolean(id) || !retiredQueued.add(id))return;
+        for(int xx:new int[]{p.minX(),p.maxX()})for(int zz:new int[]{p.minZ(),p.maxZ()})work.add(()->{
+            for(int yy=world.getMinHeight();yy<world.getMaxHeight();yy++){
+                Block sign=world.getBlockAt(xx,yy,zz);
+                if(p.id().equals(parcelSign(sign))){
+                    sign.setType(Material.AIR,false);
+                    Block post=sign.getRelative(BlockFace.DOWN);
+                    if(post.getType()==Material.OAK_FENCE)post.setType(Material.AIR,false);
+                }
+            }
+        });
+        work.add(()->{state.set(id,true);save();});
+    }
     private void roadBlock(int xx,int zz){
         Block top=world.getHighestBlockAt(xx,zz,HeightMap.MOTION_BLOCKING_NO_LEAVES);
         String n=top.getType().name();
         if(top.getType()==Material.DIRT_PATH)return;
+        // Avoid replacing player buildings; cut only natural tree columns on a fresh layout.
+        if(!state.getBoolean("migrated-layout")){
+            while((Tag.LOGS.isTagged(top.getType()) || Tag.LEAVES.isTagged(top.getType())) && top.getY()>world.getMinHeight()+1){
+                top.setType(Material.AIR,false);top=top.getRelative(BlockFace.DOWN);
+            }
+            n=top.getType().name();
+        }
         // Never replace constructed blocks or trees; natural obstructions can be cleared by the teacher.
         if(n.contains("GRASS") || n.contains("DIRT") || n.contains("SAND") || n.equals("GRAVEL") || n.equals("STONE") || n.equals("SNOW_BLOCK") || n.equals("WATER"))
             top.setType(Material.DIRT_PATH,false);
@@ -366,7 +398,7 @@ final class Town {
     boolean unownedMarker(Block block){
         Rules.Plot p=ledger.plots.stream().filter(q->q.contains(block.getX(),block.getZ())).findFirst().orElse(null);
         if(p==null || ledger.owners.containsKey(p.id()))return false;
-        if((block.getX()!=p.minX() && block.getX()!=p.maxX()) || (block.getZ()!=p.minZ() && block.getZ()!=p.maxZ()))return false;
+        if(block.getX()!=p.minX() && block.getX()!=p.maxX() && block.getZ()!=p.minZ() && block.getZ()!=p.maxZ())return false;
         if(block.getState() instanceof Sign s)return p.id().equals(s.getPersistentDataContainer().get(markerKey,PersistentDataType.STRING));
         return block.getType()==Material.OAK_FENCE && block.getRelative(BlockFace.UP).getState() instanceof Sign s &&
             p.id().equals(s.getPersistentDataContainer().get(markerKey,PersistentDataType.STRING));

@@ -15,6 +15,7 @@ final class Ledger {
     final Map<UUID,Job> jobs=new HashMap<>();
     final int originX,originZ;
     final List<Rules.Plot> plots;
+    final List<Rules.Plot> retired=new ArrayList<>();
     private final Path path;
     Ledger(Path path,int x,int z) throws IOException,InvalidConfigurationException {
         this.path=path;
@@ -59,9 +60,15 @@ final class Ledger {
                     List<Rules.Plot> selected=new ArrayList<>(retained);
                     loaded.stream().filter(p->!owners.containsKey(p.id())).sorted(Comparator.comparingLong(p->(long)p.x()*p.x()+(long)p.z()*p.z())).limit(20-retained.size()).forEach(selected::add);
                     plots=selected.size()==20?List.copyOf(selected):Rules.parcels(originX,originZ,selected);
+                    loaded.stream().filter(p->!plots.contains(p)).forEach(retired::add);
                     Path backup=path.resolveSibling("ledger-v2-backup.yml");
                     if(!Files.exists(backup))Files.copy(path,backup);
                 }else plots=List.copyOf(loaded);
+            }
+            ConfigurationSection old=yaml.getConfigurationSection("retired");
+            if(old!=null)for(String id:old.getKeys(false)){
+                String k="retired."+id+".";
+                retired.add(new Rules.Plot(id,yaml.getInt(k+"x"),yaml.getInt(k+"z"),yaml.getInt(k+"width"),yaml.getInt(k+"depth")));
             }
             Set<String> ids=new HashSet<>(); Rules.Plot commons=new Rules.Plot("town",originX,originZ,25,25);
             if(!commons.inside())throw new IOException("Town outside settlement");
@@ -97,6 +104,10 @@ final class Ledger {
         for(Rules.Plot p:plots) {
             String k="plots."+p.id()+".";
             yaml.set(k+"x",p.x()); yaml.set(k+"z",p.z()); yaml.set(k+"width",p.width()); yaml.set(k+"depth",p.depth());
+        }
+        for(Rules.Plot p:retired){
+            String k="retired."+p.id()+".";
+            yaml.set(k+"x",p.x());yaml.set(k+"z",p.z());yaml.set(k+"width",p.width());yaml.set(k+"depth",p.depth());
         }
         for(var entry:accounts.entrySet()) {
             String k="accounts."+entry.getKey()+".";

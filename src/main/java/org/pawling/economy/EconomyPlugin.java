@@ -472,7 +472,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             switch(m.type) {
                 case LAND -> confirm(p,(Rules.Plot)choice);
                 case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
-                case MARKET -> {if(m.guild==null || hasJob(p,m.guild))trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);}
+                case MARKET -> {if(m.guild==null || hasJob(p,m.guild)){trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);openMarket(p,m.page,m.guild);}}
                 case PACKS -> {if(m.guild==null || hasJob(p,m.guild))buyPack(p,(Material)choice,m.guild,e.isRightClick());}
                 case GUILD -> {
                     if("join".equals(choice)){

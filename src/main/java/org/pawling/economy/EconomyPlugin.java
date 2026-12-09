@@ -28,6 +28,15 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private long start,landRate,firstFine,increment,breakFine;
     private int free,animalLimit,lumberLimit;
     private Town town;
+    private final Map<Location,Long> boostedSaplings=new HashMap<>();
+    private long boostClock;
+    private int boostTicks;
+    private Job job(Player p){return ledger.jobs.get(p.getUniqueId());}
+    private boolean hasJob(Player p,Job j){return job(p)==j;}
+    private boolean farmAccess(Player p,Location l){return town.farm(l) && hasJob(p,Job.FARMER);}
+    private boolean guildRate(Player p,Job guild,Material mat,boolean buying){return guild!=null && hasJob(p,guild) && guild.accepts(mat,buying);}
+    private long salePrice(Player p,Job guild,Material m){return Job.sale(sell.get(m),guildRate(p,guild,m,false));}
+    private long purchasePrice(Player p,Job guild,Material m){return Job.purchase(packs.get(m).price(),guildRate(p,guild,m,true));}
     private Frontier frontier;
     // Read from the asynchronous pre-login thread; publish only after successful initialization.
     private volatile boolean ready;
@@ -53,7 +62,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             if(world==null) throw new IllegalStateException("Configured world is not loaded");
             start=positive("starting-cents"); landRate=positive("land-cents-per-square-foot");
             firstFine=positive("settlement-v2.placement-first-fine-cents"); increment=positive("settlement-v2.placement-increment-cents");
-            breakFine=positive("settlement-v2.excavation-fine-cents");
+            breakFine=positive("settlement-v3.excavation-fine-cents");
+            boostTicks=Math.max(100,getConfig().getInt("settlement-v3.sapling-boost-ticks",340));
             lumberLimit=getConfig().getInt("settlement-v2.lumber-limit",64);
             if(lumberLimit<1 || lumberLimit>10000) throw new IllegalArgumentException("Invalid lumber limit");
             free=getConfig().getInt("free-placements"); animalLimit=getConfig().getInt("animals-per-day");
@@ -83,6 +93,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 if(!ready) return;
                 for(Player player:Bukkit.getOnlinePlayers()) if(inWorld(player.getWorld())) hud(player);
             },20L,20L);
+            Bukkit.getScheduler().runTaskTimer(this,this::boostTrees,20L,20L);
+            Bukkit.getScheduler().runTaskTimer(this,()->{if(ready && !world.getPlayers().isEmpty())town.ensureGolems();},200L,200L);
             ready=true;
             getLogger().info("Minecraft Economy ready. Merchant setup is automatic; economy setup is only an optional console repair command.");
         } catch(Exception ex) {
@@ -125,7 +137,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Rules.Plot plot=plotAt(l); return plot==null?null:ledger.owners.get(plot.id());
     }
     private boolean barred(Player p,Location l) {
-        UUID o=owner(l); return hub(l) || (o!=null && !o.equals(p.getUniqueId()));
+        UUID o=owner(l); return hub(l) || town.road(l) || (o!=null && !o.equals(p.getUniqueId()));
     }
     private boolean own(Player p,Location l) { return p.getUniqueId().equals(owner(l)); }
     private boolean lumber(Material m){String n=m.name();return n.endsWith("_LOG") || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE");}
@@ -157,15 +169,21 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     public void breakBlock(BlockBreakEvent e) {
         Player p=e.getPlayer(); if(!inWorld(e.getBlock().getWorld())) return;
         Location l=e.getBlock().getLocation();
-        if(!active(p) || (safeZone(l) && (barred(p,l) || town.unownedMarker(e.getBlock())))) { e.setCancelled(true); note(p,"Protected land."); return; }
-        if(lumber(e.getBlock().getType())) {
+        if(!active(p)) { e.setCancelled(true); return; }
+        if(town.farm(l)){
+            if(farmAccess(p,l) && CROPS.contains(e.getBlock().getType().name()))return;
+            e.setCancelled(true);note(p,"Farmers only: harvest crops, not the farm structure.");return;
+        }
+        if(safeZone(l) && (barred(p,l) || town.unownedMarker(e.getBlock()))) { e.setCancelled(true); note(p,"Protected land."); return; }
+        if(lumber(e.getBlock().getType()) && !hasJob(p,Job.LUMBERJACK)) {
             Rules.Account a=account(p);
             if(a.lumber()>=lumberLimit || !save(p,a.harvest(),null)) {
                 e.setCancelled(true); note(p,"Daily lumber allowance: "+lumberLimit+" logs."); return;
             }
             note(p,"Lumber "+(a.lumber()+1)+"/"+lumberLimit); return;
         }
-        if(!safeZone(l) || own(p,l) || resource(e.getBlock().getType())) return;
+        if(!safeZone(l) || own(p,l) || resource(e.getBlock().getType()) ||
+            (hasJob(p,Job.MINER) && l.getBlockY()<=town.floor()-10 && Job.MINER.stone(e.getBlock().getType()))) return;
         Rules.Account a=account(p);
         if(a.cents()<breakFine || !save(p,a.change(-breakFine,"Excavation fine "+Rules.money(breakFine)),null)) {
             e.setCancelled(true); note(p,"Cannot excavate: fine "+Rules.money(breakFine)); return;
@@ -178,15 +196,38 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Set<Location> positions=new HashSet<>();
         if(e instanceof BlockMultiPlaceEvent multi) for(BlockState b:multi.getReplacedBlockStates()) positions.add(b.getLocation());
         positions.add(e.getBlockPlaced().getLocation());
-        if(!active(p) || positions.stream().anyMatch(l->safeZone(l) && barred(p,l))) { e.setCancelled(true); note(p,"Protected land."); return; }
+        if(!active(p)){e.setCancelled(true);return;}
+        if(positions.stream().anyMatch(town::farm)){
+            if(positions.stream().allMatch(l->farmAccess(p,l) && l.getBlockY()==town.floor()+1) && CROPS.contains(e.getBlockPlaced().getType().name()))return;
+            e.setCancelled(true);note(p,"Only farmers can plant crops here.");return;
+        }
+        if(positions.stream().anyMatch(l->safeZone(l) && barred(p,l))) { e.setCancelled(true); note(p,"Protected land."); return; }
         Rules.Account a=account(p);
         int governed=(int)positions.stream().filter(this::safeZone).count();
-        if(governed==0) return;
+        if(governed==0) { trackSapling(p,e.getBlockPlaced());return; }
         long fine=Rules.placementFine(a.placed(),governed,free,firstFine,increment);
         if(a.cents()<fine || !save(p,a.place(governed,fine),null)) {
             e.setCancelled(true); note(p,"Construction denied: "+Rules.money(fine)+" required."); return;
         }
+        trackSapling(p,e.getBlockPlaced());
         note(p,fine>0?"Construction fine: -"+Rules.money(fine):Math.max(0,free-a.placed()-governed)+" free placements remaining today");
+    }
+    private void trackSapling(Player p,Block block){
+        if(hasJob(p,Job.LUMBERJACK) && (Tag.SAPLINGS.isTagged(block.getType()) || block.getType()==Material.MANGROVE_PROPAGULE))
+            boostedSaplings.put(block.getLocation(),boostClock+boostTicks);
+    }
+    private void boostTrees(){
+        if(!ready)return;
+        boostClock+=20;
+        for(var entry:new ArrayList<>(boostedSaplings.entrySet())){
+            Location l=entry.getKey();if(!world.isChunkLoaded(l.getBlockX()>>4,l.getBlockZ()>>4))continue;
+            Block b=l.getBlock();
+            if(!Tag.SAPLINGS.isTagged(b.getType()) && b.getType()!=Material.MANGROVE_PROPAGULE){boostedSaplings.remove(l);continue;}
+            if(boostClock>=entry.getValue()){
+                b.applyBoneMeal(BlockFace.UP);
+                boostedSaplings.put(l,boostClock+boostTicks);
+            }
+        }
     }
     private Player attacker(Entity e) {
         if(e instanceof Player p) return p;
@@ -206,18 +247,32 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             if(safeZone(p.getLocation()) || safeZone(e.getEntity().getLocation()) || frontier.launchedInTown(e.getDamager())) e.setCancelled(true);
             return;
         }
-        if(safeZone(e.getEntity().getLocation()) && (barred(p,e.getEntity().getLocation()) || e.getEntity() instanceof Hanging)) { e.setCancelled(true); return; }
+        if(town.defender(e.getEntity()) || town.vendor(e.getEntity())!=null){e.setCancelled(true);return;}
+        if(hasJob(p,Job.HUNTER) && e.getDamager() instanceof AbstractArrow)e.setDamage(e.getDamage()*1.5);
+        if(safeZone(e.getEntity().getLocation()) && ((barred(p,e.getEntity().getLocation()) && !(e.getEntity() instanceof Spider)) || e.getEntity() instanceof Hanging)) { e.setCancelled(true); return; }
         if(!safeZone(e.getEntity().getLocation())) return;
         String type=e.getEntityType().name();
         if(!FOOD.contains(type)) {
             if(e.getEntity() instanceof Animals || e.getEntity() instanceof Fish || e.getEntity() instanceof Villager || e.getEntity() instanceof ArmorStand) { e.setCancelled(true); note(p,"Only food animals may be hunted."); }
             return;
         }
-        if(e.getFinalDamage()<=0) return;
+        if(e.getFinalDamage()<=0 || hasJob(p,Job.HUNTER)) return;
         Rules.Account a=account(p); UUID id=e.getEntity().getUniqueId();
         if(a.hunted().contains(id)) return;
         if(a.hunted().size()>=animalLimit || !save(p,a.hunt(id),null)) { e.setCancelled(true); note(p,"Daily hunting limit reached."); return; }
         note(p,(a.hunted().size()+1)+"/"+animalLimit+" animals hunted today");
+    }
+    @EventHandler(ignoreCancelled=true) public void bounty(EntityDeathEvent e){
+        if(!inWorld(e.getEntity().getWorld()))return;
+        Player p=e.getEntity().getKiller();
+        if(p==null || !active(p) || !hasJob(p,Job.WARRIOR))return;
+        boolean hostile=e.getEntity() instanceof Monster || e.getEntity() instanceof Slime || e.getEntity() instanceof Phantom || e.getEntity() instanceof Ghast;
+        if(!hostile)return;
+        boolean safe=safeZone(e.getEntity().getLocation());
+        if(safe && !(e.getEntity() instanceof Spider))return;
+        long gain=safe?100:1200;
+        Rules.Account a=account(p);
+        if(a.cents()<=Rules.MAX_CENTS-gain && save(p,a.change(gain,"Warrior bounty"),null))note(p,"Bounty +"+Rules.money(gain));
     }
     @EventHandler(ignoreCancelled=true) public void portal(PlayerPortalEvent e) {
         if(inWorld(e.getFrom().getWorld())) { e.setCancelled(true); note(e.getPlayer(),"The settlement is in the Overworld."); }
@@ -245,7 +300,15 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(e.getBlocks().stream().anyMatch(b->safeZone(b.getLocation()) && (!safeZone(e.getLocation()) || hub(b.getLocation()) || !Objects.equals(source,owner(b.getLocation()))))) e.setCancelled(true);
     }
     @EventHandler(ignoreCancelled=true) public void interactEntity(PlayerInteractEntityEvent e) {
-        if(active(e.getPlayer()) && safeZone(e.getRightClicked().getLocation()) && barred(e.getPlayer(),e.getRightClicked().getLocation())) e.setCancelled(true);
+        Player p=e.getPlayer();
+        if(!active(p))return;
+        String vendor=town.vendor(e.getRightClicked());
+        if(vendor!=null){
+            e.setCancelled(true);
+            if(e.getHand()==EquipmentSlot.HAND && hub(p.getLocation()))openVendor(p,vendor);
+            return;
+        }
+        if(safeZone(e.getRightClicked().getLocation()) && barred(p,e.getRightClicked().getLocation())) e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void interact(PlayerInteractEvent e) {
@@ -253,16 +316,31 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(b==null || !inWorld(b.getWorld())) return;
         if(!active(p)) { e.setCancelled(true); return; }
         Location l=b.getLocation();
+        if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND){
+            String parcel=town.parcelSign(b);
+            if(parcel!=null){
+                e.setCancelled(true);
+                Rules.Plot plot=plots.stream().filter(q->q.id().equals(parcel)).findFirst().orElse(null);
+                if(plot!=null && !ledger.owners.containsKey(parcel))confirm(p,plot);
+                else note(p,plot==null?"This parcel is retired.":"This property is owned.");
+                return;
+            }
+        }
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND && hub(l) && b.getType().name().endsWith("_SIGN") && b.getState() instanceof Sign sign) {
             String kind=sign.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);
             if(kind!=null) {
                 e.setCancelled(true);
-                switch(kind) { case "land"->openLand(p); case "market"->openMarket(p); case "supplies"->openPacks(p); }
+                openVendor(p,kind);
                 return;
             }
         }
         if(!safeZone(l)) return;
-        if(hub(l) && e.getAction()==Action.RIGHT_CLICK_BLOCK && (b.getType()==Material.CRAFTING_TABLE || b.getType()==Material.FURNACE)) return;
+        if(town.farm(l)){
+            if(!farmAccess(p,l) || e.getAction()==Action.PHYSICAL)e.setCancelled(true);
+            else if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getItem()!=null && (e.getItem().getType().name().endsWith("_BUCKET") || e.getItem().getType().name().endsWith("_SHOVEL")))e.setCancelled(true);
+            return;
+        }
+        if(hub(l) && e.getAction()==Action.RIGHT_CLICK_BLOCK && (b.getType()==Material.CRAFTING_TABLE || b.getType()==Material.FURNACE || b.getType()==Material.BLAST_FURNACE || b.getType()==Material.GRINDSTONE || b.getType()==Material.COMPOSTER)) return;
         if(e.getAction()==Action.PHYSICAL) { if(!own(p,l)) e.setCancelled(true); return; }
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && barred(p,l)) { e.setCancelled(true); return; }
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && !own(p,l) && e.getItem()!=null) {
@@ -271,11 +349,28 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    private void openVendor(Player p,String kind){
+        switch(kind){
+            case "land"->openLand(p);
+            case "market"->openMarket(p);
+            case "supplies"->openPacks(p);
+            default->{if(kind.startsWith("job:"))openGuild(p,Job.valueOf(kind.substring(4)));}
+        }
+    }
+    private void openGuild(Player p,Job j){
+        Menu m=menu(MenuType.GUILD,9,j.hall);m.guild=j;
+        if(job(p)==null)add(m,4,"join",item(Material.EMERALD,"§aBecome "+j.name(),List.of("Only one profession","Permanent for this playtest")));
+        else if(hasJob(p,j)){
+            add(m,2,"sell",item(Material.GOLD_INGOT,"§aSell goods",List.of("+20% guild sale price")));
+            add(m,6,"buy",item(Material.CHEST,"§bBuy supplies",List.of("20% guild discount")));
+        }else add(m,4,"other",item(Material.BARRIER,"§cYou are a "+job(p).name(),List.of("Only one profession per player")));
+        p.openInventory(m.inventory);
+    }
     private void hud(Player p) {
         if(!active(p)) return;
         Rules.Account a=account(p); UUID id=p.getUniqueId(); Location loc=p.getLocation();
         String land=!safeZone(loc)?"§cWilderness":hub(loc)?"Town commons":own(p,loc)?"Your property":owner(loc)!=null?"Private land":"Unowned land";
-        List<String> lines=List.of("§aWallet "+Rules.money(a.cents()),safeZone(loc)?"§fBuild "+Math.max(0,free-a.placed())+"/"+free+" free":"§fBuild unrestricted",safeZone(loc)?"§eNext fine "+Rules.money(Rules.placementFine(a.placed(),1,free,firstFine,increment)):"§cPvP · inventory at risk","§fHunt "+a.hunted().size()+"/"+animalLimit,"§6Logs "+a.lumber()+"/"+lumberLimit,"§7"+land,"§8Day "+(a.day()+1));
+        List<String> lines=List.of("§aWallet "+Rules.money(a.cents()),safeZone(loc)?"§fBuild "+Math.max(0,free-a.placed())+"/"+free+" free":"§fBuild unrestricted",safeZone(loc)?"§eNext fine "+Rules.money(Rules.placementFine(a.placed(),1,free,firstFine,increment)):"§cPvP · inventory at risk","§fHunt "+(hasJob(p,Job.HUNTER)?"Unlimited":a.hunted().size()+"/"+animalLimit),"§6Logs "+(hasJob(p,Job.LUMBERJACK)?"Unlimited":a.lumber()+"/"+lumberLimit),"§bJob "+(job(p)==null?"None":job(p).name()),"§7"+land,"§8Day "+(a.day()+1));
         if(lines.equals(displayed.get(id))) return;
         Scoreboard board=boards.computeIfAbsent(id,k->{
             Scoreboard sb=Bukkit.getScoreboardManager().getNewScoreboard();
@@ -287,9 +382,9 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Objective ob=board.getObjective("settlement");
         if(ob!=null) for(int i=0;i<lines.size();i++) ob.getScore(lines.get(i)).setScore(lines.size()-i);
     }
-    private enum MenuType { LAND,CONFIRM,MARKET,PACKS }
+    private enum MenuType { LAND,CONFIRM,MARKET,PACKS,GUILD }
     private static final class Menu implements InventoryHolder {
-        final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page;
+        final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild; Rules.Plot localPlot;
         Menu(MenuType type) { this.type=type; }
         @Override public Inventory getInventory() { return inventory; }
     }
@@ -317,51 +412,77 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private void confirm(Player p,Rules.Plot plot) {
         if(ledger.owners.containsKey(plot.id())) { note(p,"Plot is no longer available."); openLand(p); return; }
         Menu m=menu(MenuType.CONFIRM,9,"Confirm land purchase");
+        if(!hub(p.getLocation()))m.localPlot=plot;
         add(m,3,plot,item(Material.EMERALD,"§aPurchase "+Rules.money(plot.price(landRate)),List.of(plot.squareFeet()+" ft²","X: "+plot.x()+"  Z: "+plot.z())));
         add(m,5,"back",item(Material.BARRIER,"§cBack",List.of()));
         p.openInventory(m.inventory);
     }
-    private void openMarket(Player p){openMarket(p,0);}
-    private void openMarket(Player p,int page) {
-        Menu m=menu(MenuType.MARKET,54,"General Store - Sell"); m.page=page; int slot=0,index=0;
-        for(var entry:sell.entrySet()) {
-            if(index++<page*45) continue; if(slot>=45) break;
-            Material mat=entry.getKey();
-            add(m,slot++,mat,item(mat,"§a"+mat.name().replace('_',' '),List.of("§f"+Rules.money(entry.getValue())+" each","Left: sell 1  Right: sell 8","Shift: sell 32")));
-        }
-        navigation(m,sell.size()); p.openInventory(m.inventory);
+    private void openMarket(Player p){openMarket(p,0,null);}
+    private void openMarket(Player p,int page,Job guild) {
+        List<Material> goods=sell.keySet().stream().filter(m->guild==null || guildRate(p,guild,m,false))
+            .filter(m->Arrays.stream(p.getInventory().getStorageContents()).anyMatch(i->saleable(i,m)))
+            .sorted(Comparator.comparing(Material::name)).toList();
+        page=Math.max(0,Math.min(page,Math.max(0,(goods.size()-1)/45)));
+        Menu m=menu(MenuType.MARKET,54,guild==null?"General Store - Sell":guild.hall+" - Sell"); m.page=page;m.guild=guild;int slot=0;
+        for(Material mat:goods.subList(Math.min(page*45,goods.size()),Math.min((page+1)*45,goods.size())))
+            add(m,slot++,mat,item(mat,"§a"+mat.name().replace('_',' '),List.of("§f"+Rules.money(salePrice(p,guild,mat))+" each","Left: sell 1  Right: sell up to 8","Shift: sell up to 32")));
+        navigation(m,goods.size()); p.openInventory(m.inventory);
     }
-    private void openPacks(Player p){openPacks(p,0);}
-    private void openPacks(Player p,int page) {
-        Menu m=menu(MenuType.PACKS,54,"General Store - Buy"); m.page=page; int slot=0,index=0;
-        for(var entry:packs.entrySet()) {
-            if(index++<page*45) continue; if(slot>=45) break;
-            Pack pack=entry.getValue();
-            add(m,slot++,entry.getKey(),item(entry.getKey(),"§e"+entry.getKey().name().replace('_',' '),List.of(pack.quantity()+" items",Rules.money(pack.price()),"Click to purchase")));
+    private void openPacks(Player p){openPacks(p,0,null);}
+    private void openPacks(Player p,int page,Job guild) {
+        List<Material> goods=packs.keySet().stream().filter(m->guild==null || guildRate(p,guild,m,true)).sorted(Comparator.comparing(Material::name)).toList();
+        page=Math.max(0,Math.min(page,Math.max(0,(goods.size()-1)/45)));
+        Menu m=menu(MenuType.PACKS,54,guild==null?"General Store - Buy":guild.hall+" - Buy"); m.page=page;m.guild=guild;int slot=0;
+        for(Material mat:goods.subList(Math.min(page*45,goods.size()),Math.min((page+1)*45,goods.size()))){
+            Pack pack=packs.get(mat);
+            long price=purchasePrice(p,guild,mat);
+            add(m,slot++,mat,item(mat,"§e"+mat.name().replace('_',' '),List.of("Left: "+pack.quantity()+" for "+Rules.money(price),"Right: 1 for "+Rules.money((price+pack.quantity()-1)/pack.quantity()))));
         }
-        navigation(m,packs.size()); p.openInventory(m.inventory);
+        navigation(m,goods.size()); p.openInventory(m.inventory);
+    }
+    private boolean saleable(ItemStack stack,Material mat){
+        if(stack==null || stack.getType()!=mat)return false;
+        // Don't sell damaged equipment or containers carrying goods, nor custom/plugin items.
+        ItemMeta meta=stack.getItemMeta();
+        if(meta instanceof org.bukkit.inventory.meta.Damageable d && d.hasDamage())return false;
+        if(meta instanceof org.bukkit.inventory.meta.BlockStateMeta || meta instanceof org.bukkit.inventory.meta.BundleMeta)return stack.isSimilar(new ItemStack(mat));
+        return meta==null || meta.getPersistentDataContainer().isEmpty();
+    }
+    private boolean allowedMenu(Player p,Menu m){
+        if(m.localPlot==null)return hub(p.getLocation());
+        Rules.Plot plot=m.localPlot;Location l=p.getLocation();
+        return safeZone(l) && l.getBlockX()>=plot.minX()-5 && l.getBlockX()<=plot.maxX()+5 && l.getBlockZ()>=plot.minZ()-5 && l.getBlockZ()<=plot.maxZ()+5;
     }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void click(InventoryClickEvent e) {
         if(!(e.getView().getTopInventory().getHolder() instanceof Menu m)) return;
         e.setCancelled(true);
-        if(!(e.getWhoClicked() instanceof Player p) || !active(p) || !hub(p.getLocation())) return;
+        if(!(e.getWhoClicked() instanceof Player p) || !active(p) || !allowedMenu(p,m)) return;
         if(e.getRawSlot()<0 || e.getRawSlot()>=m.inventory.getSize()) return;
         if(!(e.getClick()==ClickType.LEFT || e.getClick()==ClickType.RIGHT || e.getClick()==ClickType.SHIFT_LEFT || e.getClick()==ClickType.SHIFT_RIGHT)) return;
         Object choice=m.choices.get(e.getRawSlot()); if(choice==null) return;
         // Bukkit requires view changes to occur on the next tick.
         Bukkit.getScheduler().runTask(this,()->{
-            if(!p.isOnline() || !active(p) || !hub(p.getLocation()) || p.getOpenInventory().getTopInventory().getHolder()!=m) return;
+            if(!p.isOnline() || !active(p) || !allowedMenu(p,m) || p.getOpenInventory().getTopInventory().getHolder()!=m) return;
             if(choice instanceof String direction && (direction.equals("next") || direction.equals("previous"))) {
                 int next=m.page+(direction.equals("next")?1:-1);
-                switch(m.type){case LAND->openLand(p,next);case MARKET->openMarket(p,next);case PACKS->openPacks(p,next);default->{}}
+                switch(m.type){case LAND->openLand(p,next);case MARKET->openMarket(p,next,m.guild);case PACKS->openPacks(p,next,m.guild);default->{}}
                 return;
             }
             switch(m.type) {
                 case LAND -> confirm(p,(Rules.Plot)choice);
-                case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else openLand(p); }
-                case MARKET -> trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1);
-                case PACKS -> buyPack(p,(Material)choice);
+                case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
+                case MARKET -> {if(m.guild==null || hasJob(p,m.guild))trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);}
+                case PACKS -> {if(m.guild==null || hasJob(p,m.guild))buyPack(p,(Material)choice,m.guild,e.isRightClick());}
+                case GUILD -> {
+                    if("join".equals(choice)){
+                        try{if(ledger.selectJob(p.getUniqueId(),m.guild)){note(p,"You are now a "+m.guild.name());hud(p);}}catch(IOException|RuntimeException ex){note(p,"Could not save job.");getLogger().warning(ex.toString());}
+                        openGuild(p,m.guild);
+                    }else if(hasJob(p,m.guild)){
+                        if("buy".equals(choice))openPacks(p,0,m.guild);
+                        if("sell".equals(choice))openMarket(p,0,m.guild);
+                    }
+                }
             }
         });
     }
@@ -372,16 +493,17 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(a.cents()<cost) { note(p,"Insufficient funds: "+Rules.money(cost)); return; }
         if(save(p,a.change(-cost,"Purchased "+plot.id()),plot.id())) { p.closeInventory(); town.enqueueWall(plot); note(p,"Land purchased! Center X "+plot.x()+" Z "+plot.z()); }
     }
-    private void trade(Player p,Material mat,int n) {
-        ItemStack plain=new ItemStack(mat); ItemStack[] items=p.getInventory().getStorageContents();
+    private void trade(Player p,Material mat,int n,Job guild) {
+        ItemStack[] items=p.getInventory().getStorageContents();
         int count=0;
-        for(ItemStack stack:items) if(stack!=null && stack.isSimilar(plain)) count+=stack.getAmount();
-        if(count<n) { note(p,"You need "+n+" matching items."); return; }
-        long gain=Math.multiplyExact(sell.get(mat),n); Rules.Account a=account(p);
+        for(ItemStack stack:items) if(saleable(stack,mat)) count+=stack.getAmount();
+        n=Math.min(n,count);
+        if(n==0) { note(p,"You have no matching items."); return; }
+        long gain=Math.multiplyExact(salePrice(p,guild,mat),n); Rules.Account a=account(p);
         if(gain>Rules.MAX_CENTS-a.cents()) { note(p,"Wallet limit reached."); return; }
         if(!save(p,a.change(gain,"Sold "+n+" "+mat.name()),null)) return;
         int remaining=n;
-        for(int i=0;i<items.length && remaining>0;i++) if(items[i]!=null && items[i].isSimilar(plain)) {
+        for(int i=0;i<items.length && remaining>0;i++) if(saleable(items[i],mat)) {
             int take=Math.min(remaining,items[i].getAmount());
             if(take==items[i].getAmount()) items[i]=null; else items[i].setAmount(items[i].getAmount()-take);
             remaining-=take;
@@ -389,20 +511,37 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         p.getInventory().setStorageContents(items);
         note(p,"Sold "+n+" for "+Rules.money(gain));
     }
-    private void buyPack(Player p,Material mat) {
+    private void buyPack(Player p,Material mat,Job guild,boolean single) {
         Pack pack=packs.get(mat); Rules.Account a=account(p);
-        if(a.cents()<pack.price()) { note(p,"Insufficient funds."); return; }
+        int quantity=single?1:pack.quantity();
+        long whole=purchasePrice(p,guild,mat),price=single?(whole+pack.quantity()-1)/pack.quantity():whole;
+        if(a.cents()<price) { note(p,"Insufficient funds."); return; }
         ItemStack plain=new ItemStack(mat); int room=0;
         for(ItemStack i:p.getInventory().getStorageContents()) {
             if(i==null || i.getType().isAir()) room+=mat.getMaxStackSize();
             else if(i.isSimilar(plain)) room+=Math.max(0,mat.getMaxStackSize()-i.getAmount());
         }
-        if(room<pack.quantity()) { note(p,"Make inventory space."); return; }
-        if(!save(p,a.change(-pack.price(),"Purchased "+mat.name()),null)) return;
-        p.getInventory().addItem(new ItemStack(mat,pack.quantity()));
-        note(p,"Purchased "+pack.quantity()+" for "+Rules.money(pack.price()));
+        if(room<quantity) { note(p,"Make inventory space."); return; }
+        if(!save(p,a.change(-price,"Purchased "+mat.name()),null)) return;
+        p.getInventory().addItem(new ItemStack(mat,quantity));
+        note(p,"Purchased "+quantity+" for "+Rules.money(price));
     }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
+        String name=command.getName().toLowerCase(Locale.ROOT);
+        if(!name.equals("economy")){
+            if(!(sender instanceof Player p) || !active(p)){sender.sendMessage("Player in the settlement required.");return true;}
+            if(name.equals("spawn")){
+                if(!safeZone(p.getLocation()))note(p,"Cannot use /spawn in the wilderness.");
+                else p.teleport(town.spawn());
+                return true;
+            }
+            if(name.equals("wilderness") || name.equals("armory")){
+                if(!hasJob(p,Job.WARRIOR)){note(p,"Warriors only.");return true;}
+                if(name.equals("wilderness"))p.teleport(town.outpost());else p.teleport(town.armory());
+                return true;
+            }
+            return false;
+        }
         if(!(sender instanceof ConsoleCommandSender)) { sender.sendMessage("Teacher console only."); return true; }
         if(!ready) { sender.sendMessage("Economy initialization failed; see logs."); return true; }
         if(args.length==1 && args[0].equalsIgnoreCase("setup")) {

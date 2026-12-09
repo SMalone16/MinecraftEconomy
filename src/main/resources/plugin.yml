@@ -1,5 +1,5 @@
 name: MinecraftEconomy
-version: 0.1.0
+version: 0.3.0
 main: org.pawling.economy.EconomyPlugin
 api-version: '1.21'
 description: Persistent settlement economy and land rules for TigerCraft.
@@ -7,3 +7,12 @@ commands:
   economy:
     description: Console-only merchant repair and player balance assistance.
     usage: /economy setup or /economy credit <online-player> <whole-dollars>
+  spawn:
+    description: Return to the town from inside the safe zone.
+    usage: /spawn
+  wilderness:
+    description: Warrior travel to the wilderness outpost.
+    usage: /wilderness
+  armory:
+    description: Warrior return to the armory.
+    usage: /armory

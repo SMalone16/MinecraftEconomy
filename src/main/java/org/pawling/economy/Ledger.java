@@ -33,8 +33,8 @@ final class Ledger {
                 for(String h:yaml.getStringList(k+"hunted")) hunted.add(UUID.fromString(h));
                 accounts.put(UUID.fromString(id),new Rules.Account(yaml.getLong(k+"cents"),yaml.getLong(k+"day"),yaml.getInt(k+"placed"),hunted,yaml.getString(k+"last",""),yaml.getInt(k+"lumber",0)));
             }
-            ConfigurationSection j=yaml.getConfigurationSection("jobs");
-            if(j!=null) for(String id:j.getKeys(false))jobs.put(UUID.fromString(id),Job.valueOf(j.getString(id)));
+            ConfigurationSection jobSection=yaml.getConfigurationSection("jobs");
+            if(jobSection!=null) for(String id:jobSection.getKeys(false))jobs.put(UUID.fromString(id),Job.valueOf(jobSection.getString(id)));
             ConfigurationSection o=yaml.getConfigurationSection("owners");
             if(o!=null) for(String key:o.getKeys(false)) owners.put(key,UUID.fromString(o.getString(key)));
             if(yaml.getInt("schema")==1) {

@@ -421,7 +421,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private void openMarket(Player p,int page,Job guild) {
         List<Material> goods=sell.keySet().stream().filter(m->guild==null || guildRate(p,guild,m,false))
             .filter(m->Arrays.stream(p.getInventory().getStorageContents()).anyMatch(i->saleable(i,m)))
-            .sorted(Comparator.comparing(Material::name)).toList();
+            .sorted(java.util.Comparator.comparing(Material::name)).toList();
         page=Math.max(0,Math.min(page,Math.max(0,(goods.size()-1)/45)));
         Menu m=menu(MenuType.MARKET,54,guild==null?"General Store - Sell":guild.hall+" - Sell"); m.page=page;m.guild=guild;int slot=0;
         for(Material mat:goods.subList(Math.min(page*45,goods.size()),Math.min((page+1)*45,goods.size())))
@@ -430,7 +430,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     }
     private void openPacks(Player p){openPacks(p,0,null);}
     private void openPacks(Player p,int page,Job guild) {
-        List<Material> goods=packs.keySet().stream().filter(m->guild==null || guildRate(p,guild,m,true)).sorted(Comparator.comparing(Material::name)).toList();
+        List<Material> goods=packs.keySet().stream().filter(m->guild==null || guildRate(p,guild,m,true)).sorted(java.util.Comparator.comparing(Material::name)).toList();
         page=Math.max(0,Math.min(page,Math.max(0,(goods.size()-1)/45)));
         Menu m=menu(MenuType.PACKS,54,guild==null?"General Store - Buy":guild.hall+" - Buy"); m.page=page;m.guild=guild;int slot=0;
         for(Material mat:goods.subList(Math.min(page*45,goods.size()),Math.min((page+1)*45,goods.size()))){

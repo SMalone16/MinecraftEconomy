@@ -46,17 +46,25 @@ public final class Rules {
     // Preserve the original plot generator for migration only. New lots are
     // deterministic, rectangular, varied, separated, and excluded from existing deeds.
     public static List<Plot> parcels(int townX,int townZ,List<Plot> owned) {
+        if(owned.size()>20) throw new IllegalArgumentException("More than 20 existing deeds; use a fresh world or arrange a teacher-approved migration.");
         List<Plot> result=new ArrayList<>(owned);
         Plot town=new Plot("town",townX,townZ,25,25);
         Random rng=new Random(82473L);
         int id=0;
-        for(int z=-160;z<=160;z+=40) for(int x=-160;x<=160;x+=40) {
+        for(int z:new int[]{-100,-40,40,100}) for(int x=-120;x<=120;x+=60) {
+            if(result.size()>=20) return List.copyOf(result);
             int n=++id;
             int w=n%4==0?17+2*rng.nextInt(6):7+2*rng.nextInt(4);
             int d=n%4==0?29+2*rng.nextInt(4):15+2*rng.nextInt(5);
             Plot p=new Plot("parcel-"+n,x+rng.nextInt(5)-2,z+rng.nextInt(5)-2,w,d);
-            if(p.inside() && !p.intersects(town) && result.stream().noneMatch(q->q.intersects(p))) result.add(p);
+            if(p.inside() && !p.intersects(town) && result.stream().noneMatch(q->q.intersects(p) || q.id().equals(p.id()))) result.add(p);
         }
+        // Fill any slots displaced by legacy deeds with more separated candidate lots.
+        for(int z=-150;z<=150 && result.size()<20;z+=30) for(int x=-150;x<=150 && result.size()<20;x+=30){
+            Plot p=new Plot("reserve-"+(x+150)+"-"+(z+150),x,z,9,13);
+            if(p.inside() && !p.intersects(town) && result.stream().noneMatch(q->q.intersects(p) || q.id().equals(p.id())))result.add(p);
+        }
+        if(result.size()!=20)throw new IllegalArgumentException("Could not fit twenty parcels without moving existing deeds");
         return List.copyOf(result);
     }
     public record Account(long cents,long day,int placed,Set<UUID> hunted,String last,int lumber) {

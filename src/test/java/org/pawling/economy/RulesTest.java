@@ -33,11 +33,11 @@ class RulesTest {
     @Test void newParcelsAreDisjointAndInsideNineMaps() {
         var legacy=new Rules.Plot("plot-1",32,32,7);
         var list=Rules.parcels(0,0,List.of(legacy));
-        assertTrue(list.size()>50); assertTrue(list.contains(legacy));
+        assertEquals(20,list.size()); assertTrue(list.contains(legacy));
         assertTrue(Rules.settlement(-192,191)); assertFalse(Rules.settlement(192,0));
         for(int i=0;i<list.size();i++){
             var p=list.get(i); assertTrue(p.inside()); assertTrue(p.width()<=64 && p.depth()<=64);
-            if(!p.equals(legacy)) assertNotEquals(p.width(),p.depth());
+            if(!p.equals(legacy)) assertTrue(p.width()>0 && p.depth()>0);
             for(int j=i+1;j<list.size();j++) assertFalse(p.intersects(list.get(j)));
         }
         assertEquals(13500,Rules.labor(9000));

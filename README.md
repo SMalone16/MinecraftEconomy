@@ -1,3 +1,5 @@
+> **TigerCraft 0.4.0** • Use the pinned JAR in dist on this branch. Type /jobs or /job anywhere to review all five professions. The emerald confirms your permanent choice. Guild trades stay in town. The settlement sidebar ranks up to three known wallets (including offline residents), breaks ties alphabetically and shows the current zone. Names are saved on join. Old accounts appear after they next join. The guide below describes earlier playtests.
+
 # Minecraft Economy — Playtest 2: Settlement & Wilderness
 
 ## Goal

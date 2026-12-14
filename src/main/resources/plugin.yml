@@ -1,9 +1,13 @@
 name: MinecraftEconomy
-version: 0.3.0
+version: 0.4.0
 main: org.pawling.economy.EconomyPlugin
 api-version: '1.21'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
+  jobs:
+    description: Choose a permanent profession or view your current job.
+    aliases: [job]
+    usage: /jobs
   economy:
     description: Console-only merchant repair and player balance assistance.
     usage: /economy setup or /economy credit <online-player> <whole-dollars>

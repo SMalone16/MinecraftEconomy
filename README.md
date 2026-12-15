@@ -1,4 +1,14 @@
-> **TigerCraft 0.4.0** • Use the pinned JAR in dist on this branch. Type /jobs or /job anywhere to review all five professions. The emerald confirms your permanent choice. Guild trades stay in town. The settlement sidebar ranks up to three known wallets (including offline residents), breaks ties alphabetically and shows the current zone. Names are saved on join. Old accounts appear after they next join. The guide below describes earlier playtests.
+# TigerCraft Settlement 0.5.0
+
+Use **/jobs** to choose a profession or switch. Select a different job and click the emerald to confirm. Only your current job grants perks. Wallets, land, daily counts and inventory carry over. Visit town for guild trades.
+
+- **Mining Guild** — Right-click the lodestone or its sign. Stay close while the guild checks for a dark, two-block-high opening on stone or deepslate. It searches the closest columns first within 64 blocks horizontally, at least 10 blocks below town, outside the commons, roads and owned plots. It leaves you in town if it cannot find a suitable spot. Use **/spawn** to return.
+- **Armory** — Warriors can right-click the crying obsidian or its sign to reach the wilderness outpost. PvP and inventory loss apply there. Use **/armory** to return.
+- **Riding** — Left Shift dismounts in the updated browser client. **/dismount** also works.
+- **Navigation** — X and Z refresh every second in the sidebar. The Land Office wall fills in after the initial 384 × 384 terrain survey. Returning to the office resends the nine tiles.
+- **Slow connections** — Above 500 ms, the server limits that player's chunk send distance to three if it was higher. Ten consecutive one-second samples at 1–400 ms restore the previous setting.
+
+The matching TigerCraft build contains the inventory, map renderer and mounted input fixes. Existing towns get the travel blocks during setup. The notes below describe earlier playtests.
 
 # Minecraft Economy — Playtest 2: Settlement & Wilderness
 

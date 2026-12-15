@@ -96,9 +96,10 @@ final class Ledger {
         }
     }
     boolean selectJob(UUID id,Job job) throws IOException {
-        if(jobs.containsKey(id))return false;
+        Job previous=jobs.get(id);
+        if(previous==job)return false;
         jobs.put(id,job);
-        try{save();return true;}catch(IOException|RuntimeException ex){jobs.remove(id);throw ex;}
+        try{save();return true;}catch(IOException|RuntimeException ex){if(previous==null)jobs.remove(id);else jobs.put(id,previous);throw ex;}
     }
     private void save() throws IOException {
         YamlConfiguration yaml=new YamlConfiguration();

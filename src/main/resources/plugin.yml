@@ -1,11 +1,14 @@
 name: MinecraftEconomy
-version: 0.4.0
+version: 0.5.0
 main: org.pawling.economy.EconomyPlugin
 api-version: '1.21'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
+  dismount:
+    description: Leave your current mount.
+    usage: /dismount
   jobs:
-    description: Choose a permanent profession or view your current job.
+    description: Choose or switch professions.
     aliases: [job]
     usage: /jobs
   economy:

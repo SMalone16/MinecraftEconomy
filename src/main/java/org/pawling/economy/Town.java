@@ -96,6 +96,10 @@ final class Town {
             state.set("built",true);save();
         } else y=state.getInt("floor");
         buildGuilds(y);
+        put(3,y+1,9,Material.LODESTONE);
+        put(9,y+1,9,Material.CRYING_OBSIDIAN);
+        sign(3,y+2,9,"travel:mine","MINER","Cave • /spawn");
+        sign(9,y+2,9,"travel:war","WARRIOR","Outpost • PvP");
         installMaps(y);
         for(Rules.Plot retired:ledger.retired)retireMarkers(retired);
         planRoads();
@@ -117,6 +121,15 @@ final class Town {
     }
     String vendor(Entity e){return e.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);}
     boolean defender(Entity e){return e.getPersistentDataContainer().has(defenderKey,PersistentDataType.BYTE);}
+    Location minePad(){return new Location(world,x(3)+0.5,floor()+1,z(9)+0.5);}
+    Job pad(Block block){
+        int h=block.getY()-floor();
+        if(block.getZ()!=z(9) || (h!=1 && h!=2))return null;
+        if(h==2 && block.getType()!=Material.OAK_SIGN)return null;
+        if(block.getX()==x(3) && b(3,floor()+1,9).getType()==Material.LODESTONE)return Job.MINER;
+        if(block.getX()==x(9) && b(9,floor()+1,9).getType()==Material.CRYING_OBSIDIAN)return Job.WARRIOR;
+        return null;
+    }
     Location armory(){return new Location(world,x(9)+0.5,floor()+1,z(8)+0.5);}
     Location spawn(){return new Location(world,x(0)+0.5,floor()+1,z(7)+0.5);}
     Location outpost(){
@@ -294,7 +307,19 @@ final class Town {
         Sign s=(Sign)block.getState();s.setLine(0,title);s.setLine(1,detail);s.setLine(2,"Right-click");
         s.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,key);s.setWaxed(true);s.update(true,false);
     }
+    private final List<MapView> maps=new ArrayList<>();
+    private final Set<UUID> viewers=new HashSet<>();
+    void showMaps(Player p){
+        Location l=p.getLocation();
+        if(Math.abs(l.getBlockX()-x(-7))>15 || Math.abs(l.getBlockZ()-z(-9))>15 || mapChunk<576){
+            viewers.remove(p.getUniqueId());return;
+        }
+        if(viewers.add(p.getUniqueId()))maps.forEach(p::sendMap);
+    }
+    void forget(Player p){viewers.remove(p.getUniqueId());}
     private void installMaps(int y){
+        viewers.clear();
+        maps.clear();
         for(int row=0;row<3;row++)for(int col=0;col<3;col++){
             int index=row*3+col;
             String key="maps."+index;
@@ -323,6 +348,7 @@ final class Town {
             if(frame==null){
                 frame=world.spawn(loc,ItemFrame.class,f->{f.setFacingDirection(BlockFace.SOUTH,true);f.setFixed(true);f.getPersistentDataContainer().set(frameKey,PersistentDataType.INTEGER,index);});
             }
+            maps.add(view);
             frame.setItem(item,false);frame.setFixed(true);
         }
         if(!mapStarted && mapChunk<576){mapStarted=true;Bukkit.getScheduler().runTaskTimer(plugin,this::survey,1L,2L);}
@@ -360,7 +386,7 @@ final class Town {
                         Block top=world.getHighestBlockAt(wx,wz,HeightMap.MOTION_BLOCKING);
                         pixels[(wz+192)*384+wx+192]=surface(top.getType(),top.getY());
                     }
-                    mapChunk++;revision++;
+                    mapChunk++;if(mapChunk==576)revision++;
                     if(mapChunk==576){Files.write(pixelsPath,pixels);plugin.getLogger().info("All nine terrain maps completed.");}
                 }catch(Exception ex){plugin.getLogger().warning("Survey: "+ex.getMessage());}
                 finally{mapBusy=false;}

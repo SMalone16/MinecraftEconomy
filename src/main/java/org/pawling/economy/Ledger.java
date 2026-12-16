@@ -12,6 +12,7 @@ import java.util.*;
 final class Ledger {
     final Map<UUID,Rules.Account> accounts=new HashMap<>();
     final Map<String,UUID> owners=new HashMap<>();
+    final Map<UUID,String> names=new HashMap<>();
     final Map<UUID,Job> jobs=new HashMap<>();
     final int originX,originZ;
     final List<Rules.Plot> plots;
@@ -31,6 +32,7 @@ final class Ledger {
                 if(!yaml.contains(k+"cents") || !yaml.contains(k+"day") || !yaml.contains(k+"placed")) throw new IOException("Incomplete account "+id);
                 Set<UUID> hunted=new HashSet<>();
                 for(String h:yaml.getStringList(k+"hunted")) hunted.add(UUID.fromString(h));
+                if(yaml.isString(k+"name"))names.put(UUID.fromString(id),yaml.getString(k+"name"));
                 accounts.put(UUID.fromString(id),new Rules.Account(yaml.getLong(k+"cents"),yaml.getLong(k+"day"),yaml.getInt(k+"placed"),hunted,yaml.getString(k+"last",""),yaml.getInt(k+"lumber",0)));
             }
             ConfigurationSection jobSection=yaml.getConfigurationSection("jobs");
@@ -94,9 +96,10 @@ final class Ledger {
         }
     }
     boolean selectJob(UUID id,Job job) throws IOException {
-        if(jobs.containsKey(id))return false;
+        Job previous=jobs.get(id);
+        if(previous==job)return false;
         jobs.put(id,job);
-        try{save();return true;}catch(IOException|RuntimeException ex){jobs.remove(id);throw ex;}
+        try{save();return true;}catch(IOException|RuntimeException ex){if(previous==null)jobs.remove(id);else jobs.put(id,previous);throw ex;}
     }
     private void save() throws IOException {
         YamlConfiguration yaml=new YamlConfiguration();
@@ -112,6 +115,7 @@ final class Ledger {
         for(var entry:accounts.entrySet()) {
             String k="accounts."+entry.getKey()+".";
             Rules.Account a=entry.getValue();
+            yaml.set(k+"name",names.get(entry.getKey()));
             yaml.set(k+"cents",a.cents()); yaml.set(k+"day",a.day()); yaml.set(k+"placed",a.placed());
             yaml.set(k+"hunted",a.hunted().stream().map(UUID::toString).sorted().toList());
             yaml.set(k+"last",a.last()); yaml.set(k+"lumber",a.lumber());

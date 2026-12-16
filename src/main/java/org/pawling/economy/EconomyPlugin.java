@@ -91,7 +91,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             stage="HUD scheduler";
             Bukkit.getScheduler().runTaskTimer(this,()->{
                 if(!ready) return;
-                for(Player player:Bukkit.getOnlinePlayers()) if(inWorld(player.getWorld())) hud(player);
+                for(Player player:Bukkit.getOnlinePlayers()) { adaptDistance(player); if(inWorld(player.getWorld())){hud(player);town.showMaps(player);}else town.forget(player); }
             },20L,20L);
             Bukkit.getScheduler().runTaskTimer(this,this::boostTrees,20L,20L);
             Bukkit.getScheduler().runTaskTimer(this,()->{if(ready && !world.getPlayers().isEmpty())town.ensureGolems();},200L,200L);
@@ -101,7 +101,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed during "+stage+"; logins locked to protect game state",ex);
         }
     }
-    @Override public void onDisable(){ready=false;if(frontier!=null)frontier.stop();}
+    @Override public void onDisable(){ready=false;for(Player p:Bukkit.getOnlinePlayers())restoreDistance(p);if(frontier!=null)frontier.stop();}
     private long positive(String key) {
         long n=getConfig().getLong(key,-1);
         if(n<1 || n>1_000_000_000L) throw new IllegalArgumentException("Invalid "+key);
@@ -159,12 +159,14 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(!ready) { p.kick(Component.text("Settlement could not initialize. Please tell the teacher.")); return; }
         if(!inWorld(p.getWorld())) p.teleport(world.getSpawnLocation());
         boolean first=!ledger.accounts.containsKey(p.getUniqueId());
-        if(first && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
+        String oldName=ledger.names.put(p.getUniqueId(),p.getName());
+        if((first || !p.getName().equals(oldName)) && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
         if(first)p.teleport(world.getSpawnLocation().add(0.5,0,0.5));
         hud(p);
-        p.sendTitle("§6Minecraft Economy","§fExplore · trade · settle",10,65,15);
+        p.sendTitle("§6Minecraft Economy",job(p)==null?"§fType /jobs to choose a profession":"§fExplore · trade · settle",10,65,15);
+        if(job(p)==null)p.sendMessage("§eUse /jobs anywhere to choose your profession. You can change jobs later.");
     }
-    @EventHandler public void quit(PlayerQuitEvent e) { displayed.remove(e.getPlayer().getUniqueId()); boards.remove(e.getPlayer().getUniqueId()); }
+    @EventHandler public void quit(PlayerQuitEvent e) { if(town!=null)town.forget(e.getPlayer()); restoreDistance(e.getPlayer()); displayed.remove(e.getPlayer().getUniqueId()); boards.remove(e.getPlayer().getUniqueId()); }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void breakBlock(BlockBreakEvent e) {
         Player p=e.getPlayer(); if(!inWorld(e.getBlock().getWorld())) return;
@@ -317,6 +319,15 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(!active(p)) { e.setCancelled(true); return; }
         Location l=b.getLocation();
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND){
+            Job destination=town.pad(b);
+            if(destination!=null){
+                e.setCancelled(true);
+                if(!hasJob(p,destination))note(p,destination.name()+" only. Use /jobs to switch.");
+                else if(p.isInsideVehicle())note(p,"Dismount first.");
+                else if(destination==Job.WARRIOR)p.teleport(town.outpost());
+                else mine(p);
+                return;
+            }
             String parcel=town.parcelSign(b);
             if(parcel!=null){
                 e.setCancelled(true);
@@ -357,20 +368,107 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             default->{if(kind.startsWith("job:"))openGuild(p,Job.valueOf(kind.substring(4)));}
         }
     }
+    private final Map<UUID,Integer> originalDistance=new HashMap<>(), recovery=new HashMap<>();
+    private void restoreDistance(Player p){
+        UUID id=p.getUniqueId();
+        Integer old=originalDistance.remove(id);
+        recovery.remove(id);
+        if(old!=null && p.getSendViewDistance()==3)p.setSendViewDistance(old);
+    }
+    private void adaptDistance(Player p){
+        UUID id=p.getUniqueId();
+        if(!active(p)){restoreDistance(p);return;}
+        if(p.getPing()>500 && !originalDistance.containsKey(id) && p.getSendViewDistance()>3){
+            originalDistance.put(id,p.getSendViewDistance());
+            p.setSendViewDistance(3);
+            note(p,"High ping • Reduced chunk traffic");
+        }
+        if(!originalDistance.containsKey(id))return;
+        if(p.getPing()<=0 || p.getPing()>400)recovery.remove(id);
+        else if(recovery.merge(id,1,Integer::sum)>=10)restoreDistance(p);
+    }
+
+    private final Set<UUID> searching=new HashSet<>();
+    private void mine(Player p){
+        UUID id=p.getUniqueId();
+        if(!searching.add(id))return;
+        note(p,"Looking for a nearby cave…");
+        new CaveSearch(town,world,ledger.originX+3,ledger.originZ+9,
+            l->safeZone(l) && !hub(l) && owner(l)==null && !town.road(l),
+            ()->p.isOnline() && active(p) && !p.isDead() && !p.isInsideVehicle()
+                && hasJob(p,Job.MINER) && p.getLocation().distanceSquared(town.minePad())<49,
+            result->{
+                searching.remove(id);
+                if(!p.isOnline())return;
+                if(result==null)note(p,"No safe cave found nearby or travel cancelled.");
+                else if(p.teleport(result))p.sendMessage("Use /spawn to return to town.");
+            }).runTaskTimer(this,1,1);
+    }
+    private void jobs(Player p){
+
+        Menu m=menu(MenuType.JOBS,9,"Choose a profession");
+        for(Job j:Job.values()){
+            Material icon=switch(j){
+                case MINER->Material.IRON_PICKAXE;
+                case LUMBERJACK->Material.IRON_AXE;
+                case FARMER->Material.WHEAT;
+                case HUNTER->Material.BOW;
+                case WARRIOR->Material.SHIELD;
+            };
+            String perk=switch(j){
+                case MINER->"Mine deep stone without excavation fines";
+                case LUMBERJACK->"Unlimited logging and faster saplings";
+                case FARMER->"Access the community farm";
+                case HUNTER->"Unlimited hunting and stronger arrows";
+                case WARRIOR->"Travel between armory and outpost";
+            };
+            add(m,j.ordinal()*2,j,item(icon,"§a"+j.name(),List.of(perk,"Trade at "+j.hall,"Click to review before committing")));
+        }
+        p.openInventory(m.inventory);
+    }
     private void openGuild(Player p,Job j){
         Menu m=menu(MenuType.GUILD,9,j.hall);m.guild=j;
-        if(job(p)==null)add(m,4,"join",item(Material.EMERALD,"§aBecome "+j.name(),List.of("Only one profession","Permanent for this playtest")));
-        else if(hasJob(p,j)){
+        if(!hasJob(p,j)){
+            add(m,4,"join",item(Material.EMERALD,"§aBecome "+j.name(),List.of(job(p)==null?"One active job":"Replaces "+job(p).name()+" and its perks","Click to confirm")));
+            add(m,8,"back",item(Material.ARROW,"Choose another job",List.of()));
+        }
+        else {
             add(m,2,"sell",item(Material.GOLD_INGOT,"§aSell goods",List.of("+20% guild sale price")));
             add(m,6,"buy",item(Material.CHEST,"§bBuy supplies",List.of("20% guild discount")));
-        }else add(m,4,"other",item(Material.BARRIER,"§cYou are a "+job(p).name(),List.of("Only one profession per player")));
+        }
         p.openInventory(m.inventory);
     }
     private void hud(Player p) {
         if(!active(p)) return;
         Rules.Account a=account(p); UUID id=p.getUniqueId(); Location loc=p.getLocation();
-        String land=!safeZone(loc)?"§cWilderness":hub(loc)?"Town commons":own(p,loc)?"Your property":owner(loc)!=null?"Private land":"Unowned land";
-        List<String> lines=List.of("§aWallet "+Rules.money(a.cents()),safeZone(loc)?"§fBuild "+Math.max(0,free-a.placed())+"/"+free+" free":"§fBuild unrestricted",safeZone(loc)?"§eNext fine "+Rules.money(Rules.placementFine(a.placed(),1,free,firstFine,increment)):"§cPvP · inventory at risk","§fHunt "+(hasJob(p,Job.HUNTER)?"Unlimited":a.hunted().size()+"/"+animalLimit),"§6Logs "+(hasJob(p,Job.LUMBERJACK)?"Unlimited":a.lumber()+"/"+lumberLimit),"§bJob "+(job(p)==null?"None":job(p).name()),"§7"+land,"§8Day "+(a.day()+1));
+        Rules.Plot parcel=plotAt(loc);
+        UUID holder=parcel==null?null:ledger.owners.get(parcel.id());
+        String land=!safeZone(loc)?"Wilderness":town.farm(loc)?"Town farm":hub(loc)?"Town":
+            town.road(loc)?"Public road":parcel==null?"Open area":holder==null?"Unowned land":
+            id.equals(holder)?"Your property":"Private property";
+        List<String> lines=new ArrayList<>();
+        lines.add("§aWallet "+Rules.money(a.cents()));
+        lines.add((safeZone(loc)?"§b":"§c")+"Area: "+land);
+        lines.add("§fX "+loc.getBlockX()+"   Z "+loc.getBlockZ());
+        if(holder!=null)lines.add("§7Owner: "+ledger.names.getOrDefault(holder,"Resident"));
+        lines.add(job(p)==null?"§eChoose a job: /jobs":"§bJob "+job(p).name());
+        lines.add("§6Top 3 • Wallets");
+        List<UUID> leaders=ledger.accounts.keySet().stream().filter(ledger.names::containsKey)
+            .sorted(java.util.Comparator.<UUID>comparingLong(key->ledger.accounts.get(key).cents()).reversed()
+                .thenComparing(ledger.names::get,String.CASE_INSENSITIVE_ORDER)).limit(3).toList();
+        for(int i=0;i<3;i++){
+            String rank="§f"+(i+1)+". ";
+            if(i>=leaders.size()){lines.add(rank+"--");continue;}
+            UUID key=leaders.get(i);
+            lines.add(rank+ledger.names.get(key)+" "+Rules.money(ledger.accounts.get(key).cents()));
+        }
+        lines.add(safeZone(loc)?"§fBuild "+Math.max(0,free-a.placed())+"/"+free+" free":"§fBuild unrestricted");
+        lines.add(safeZone(loc)?"§eNext fine "+Rules.money(Rules.placementFine(a.placed(),1,free,firstFine,increment)):"§cPvP · inventory at risk");
+        lines.add("§fHunt "+(hasJob(p,Job.HUNTER)?"Unlimited":a.hunted().size()+"/"+animalLimit));
+        lines.add("§6Logs "+(hasJob(p,Job.LUMBERJACK)?"Unlimited":a.lumber()+"/"+lumberLimit));
+        lines.add("§8Day "+(a.day()+1));
+        List<String> prior=displayed.get(id);
+        if(prior!=null&&!prior.get(1).equals(lines.get(1)))note(p,"Entering "+land);
         if(lines.equals(displayed.get(id))) return;
         Scoreboard board=boards.computeIfAbsent(id,k->{
             Scoreboard sb=Bukkit.getScoreboardManager().getNewScoreboard();
@@ -380,9 +478,9 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         List<String> old=displayed.put(id,lines);
         if(old!=null) for(String s:old) if(!lines.contains(s)) board.resetScores(s);
         Objective ob=board.getObjective("settlement");
-        if(ob!=null) for(int i=0;i<lines.size();i++) ob.getScore(lines.get(i)).setScore(lines.size()-i);
+        if(ob!=null) for(int i=0;i<lines.size();i++) if(old==null || old.size()!=lines.size() || !old.get(i).equals(lines.get(i)))ob.getScore(lines.get(i)).setScore(lines.size()-i);
     }
-    private enum MenuType { LAND,CONFIRM,MARKET,PACKS,GUILD }
+    private enum MenuType { LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS }
     private static final class Menu implements InventoryHolder {
         final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild; Rules.Plot localPlot;
         Menu(MenuType type) { this.type=type; }
@@ -449,6 +547,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         return meta==null || meta.getPersistentDataContainer().isEmpty();
     }
     private boolean allowedMenu(Player p,Menu m){
+        if(m.type==MenuType.JOBS || (m.type==MenuType.GUILD && m.choices.containsValue("join")))return true;
         if(m.localPlot==null)return hub(p.getLocation());
         Rules.Plot plot=m.localPlot;Location l=p.getLocation();
         return safeZone(l) && l.getBlockX()>=plot.minX()-5 && l.getBlockX()<=plot.maxX()+5 && l.getBlockZ()>=plot.minZ()-5 && l.getBlockZ()<=plot.maxZ()+5;
@@ -474,10 +573,16 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
                 case MARKET -> {if(m.guild==null || hasJob(p,m.guild)){trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);openMarket(p,m.page,m.guild);}}
                 case PACKS -> {if(m.guild==null || hasJob(p,m.guild))buyPack(p,(Material)choice,m.guild,e.isRightClick());}
+                case JOBS -> {
+                    Job selected=(Job)choice;
+                    if(hasJob(p,selected) && !hub(p.getLocation()))note(p,"Current job. Visit "+selected.hall+" to trade.");
+                    else openGuild(p,selected);
+                }
                 case GUILD -> {
+                    if("back".equals(choice)){jobs(p);return;}
                     if("join".equals(choice)){
                         try{if(ledger.selectJob(p.getUniqueId(),m.guild)){note(p,"You are now a "+m.guild.name());hud(p);}}catch(IOException|RuntimeException ex){note(p,"Could not save job.");getLogger().warning(ex.toString());}
-                        openGuild(p,m.guild);
+                        if(hub(p.getLocation()))openGuild(p,m.guild);else p.closeInventory();
                     }else if(hasJob(p,m.guild)){
                         if("buy".equals(choice))openPacks(p,0,m.guild);
                         if("sell".equals(choice))openMarket(p,0,m.guild);
@@ -530,6 +635,11 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         String name=command.getName().toLowerCase(Locale.ROOT);
         if(!name.equals("economy")){
             if(!(sender instanceof Player p) || !active(p)){sender.sendMessage("Player in the settlement required.");return true;}
+            if(name.equals("dismount")){
+                if(!p.leaveVehicle())note(p,"No mount to leave.");
+                return true;
+            }
+            if(name.equals("jobs")){jobs(p);return true;}
             if(name.equals("spawn")){
                 if(!safeZone(p.getLocation()))note(p,"Cannot use /spawn in the wilderness.");
                 else p.teleport(town.spawn());

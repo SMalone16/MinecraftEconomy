@@ -34,6 +34,8 @@ The art uses original voxel silhouettes based on the field notes. Card fractions
 
 ## All forms
 
+![Great Swamp field plate with rideable forms in gold](Great-Swamp-Forms.png)
+
 ### Forest brook
 
 | Form | HP | First move | Third move | Behavior | Mount | Group |

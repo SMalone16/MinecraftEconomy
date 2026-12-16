@@ -47,4 +47,11 @@ class RulesTest {
         assertEquals(1,a.change(300,"sale").lumber());assertEquals(0,a.atDay(2).lumber());
     }
     @Test void moneyIsExact() { assertEquals("$110.25",Rules.money(11025)); assertEquals("$0.01",Rules.money(1)); }
+    @Test void directionsRespectEdgesAndNegativeCoordinates(){
+        var plot=new Rules.Plot("example",-20,30,8,10);
+        assertTrue(plot.directions(-24,25).startsWith("Arrived"));
+        assertEquals("5 east • 10 north",plot.directions(-25,40));
+        assertEquals("10 west • 20 south",plot.directions(-10,10));
+        assertEquals("10 south",plot.directions(-20,20));
+    }
 }

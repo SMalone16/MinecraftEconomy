@@ -1,0 +1,61 @@
+# Stable key | Display | HP | power | fraction | first move | effect | charged follow-through | effect | habitat | temperament | movement | size | pace | leap | max group | rig | traits | palette | field note
+lily|LilyPaint|80|20|1/3|Spin Slash|push|Absorb|drain|MARSH|guard|swim|88|21|29|1|shell|lily crest|255c54 7ab543 ffa1be|Painted turtle × water lily
+frake|Frake|60|30|1/4|Fly Trap|pull|Poison Tongue|venom|POND|guard|hop|61|29|59|1|frog|fang tail|985733 cc9650 bfef51|Bullfrog × copperhead
+tigley|Tigley|40|10|1/5|Wing Splash|push|Energy Peck|stun|POND|shy|fly|52|37|33|4|bird|fin crest|547992 b1ddef f5ae42|Tufted titmouse × bluegill
+coyo|Coyoswan|80|20|1/3|Bite|rend|Leaping Slash|leap|POND|guard|land|124|34|52|2|hound|wing bill|d7c1a3 f7f5df fc8423|Coyote × mute swan
+possa|PossaBear|80|20|1/4|Scratch|finish|Fury Swipe|rend|BROOK|guard|land|150|26|42|1|bear|tail ear|332b37 d2c7ba e49c99|Black bear × Virginia opossum
+snapjay|Snapjay|80|20|1/4|Snap Attack|bind|Feather Weather|gust|MAPLE|guard|fly|86|28|32|1|shell|wing crest bill|344869 578eed e4eafd|Snapping turtle × blue jay
+jaws|Jawsnapper|100|30|1/3|Snap Attack|rend|Snap Wrap|bind|POND|hunt|boat|126|32|39|1|shell|fang tail|354838 66825c ebcc52|Snapping turtle × garter snake
+hybird|Hybird|220|80|3/4|Ripple Strike|push|Tide Pulse|gust|POND|hunt|soar|176|48|56|1|bird|ear wing fan|355b56 a05031 f3ca67|Red-shouldered hawk × cottontail × mallard × toad
+torrent|Torrentialus|120|0|1/2|Water Shuriken|slow|Flood Surge|repel|BROOK|hunt|boat|135|43|50|1|serpent|wing fin fang|26356a 3c9aba 8cebed|Big brown bat × bluegill × ratsnake
+duck|Ducksting|200|80|6/7|Duck Sting|venom|Headbutt|stun|POND|guard|soar|145|42|47|2|bird|bill sting wing stripe|793c26 f5ad20 58b7ed|Ruddy duck × yellowjacket × leaf beetle
+mire|Miretalon|140|50|1/2|Slimy Talon|slow|Current Claw|pull|BROOK|hunt|land|129|38|57|1|hound|claw fang tail|ac4f27 8ca846 fbdca5|Red fox × copperhead × mantis
+tat|Tat|80|20|1/3|Sticky Slash|bind|Bite|stun|POND|guard|hop|81|30|63|1|frog|ear whisker|99683c deb366 3e382c|American toad × bobcat
+lantern|Bald Lantern|140|40|1/3|Wing Attack|gust|Light Block|blind|RIDGE|hunt|soar|142|50|51|1|bird|wing spots crest|382a29 f4f2dd f6482e|Bald eagle × spotted lanternfly
+gillpond|Bumblegill · Pond|60|30|1/6|Buzz Fin|sting|Ripple|push|POND|shy|swim|57|32|31|4|fish|fin stripe|265377 ffd049 eef9ed|Pond bluegill × bumblebee
+gilldeep|Bumblegill · Deep|100|30|1/6|Current Dart|leap|Honey Tide|drain|BROOK|guard|swim|84|38|33|3|fish|fin wing sting|233a59 ee982b 78cbf5|River bluegill × bumblebee
+toad|Toadage|60|20|1/4|Stinky Attack|sicken|Fly Eater|drain|MAPLE|shy|hop|59|21|46|1|frog|bud leaf|586636 9a445a efbc42|American toad × skunk cabbage
+farso|Farso|120|0|1/3|Bash|execute|Stone Surge|push|UPLAND|guard|land|157|44|66|1|hound|antler tail|a46036 d99448 ffe1bb|Coyote × fox × white-tailed deer
+pede|Arachnipede · Dirt|100|30|1/3|Bite|venom|Drain|drain|SHRUB|hunt|walk|77|32|41|1|crawler|fang stripe|462d27 86563a ff9249|House centipede × wolf spider
+mock|MockMamba|100|30|1/4|Strawberry Spray|slow|Wrap|tighten|SHRUB|guard|walk|87|32|29|1|serpent|berry leaf|384924 83a333 f24457|Central ratsnake × mock strawberry
+ser|SerScruff|60|30|1/4|Claw Attack|rend|Mud Splash|blind|FLOOD|hunt|walk|74|36|52|1|cat|tail stripe|6a5947 af9270 543627|Bobcat × watersnake
+bob|The Bobdeer|40|20|1/5|Dust Pound|blind|Stampede|finish|UPLAND|shy|walk|88|39|54|3|cat|antler spots|b67f4d ebc79a 584738|Bobcat × white-tailed deer
+aby|Abysoul|40|10|1/9|Ghost Pound|blind|Bone Hurl|haunt|MARSH|guard|fly|64|29|35|1|bird|ear tail|39354b 7c7187 90f3e1|Barred owl × American mink
+mury|Mury|200|60|1/2|Hopperfling|desperate|Flyertack|leap|UPLAND|guard|land|143|36|83|1|frog|ear wing spots|668637 f1a741 6b4134|Frog × cottontail × moth × butterfly
+mess|MessMaker|160|0|1/2|Burrow|guard|Floodjaw|crush|SHRUB|guard|land|141|25|46|1|bear|mask paddle ear|70432d be7441 232532|Beaver × fox × woodchuck × raccoon
+copper|CopperFox|120|0|2/3|Tail Whip|expose|Fire Bite|burn|UPLAND|hunt|land|121|40|56|1|hound|tail claw stripe|b84424 e58d3c 94a634|Red fox × copperhead × mantis
+claw|Arachniclaw|120|40|1/2|Thread Swipe|bind|Web Pounce|expose|FLOOD|hunt|land|115|36|67|1|cat|claw plume|64504d 938785 c7e7ed|Fishing spider × bobcat × squirrel
+mystery|Mystery Snake|120|60|1/2|Deep Peck|pull|Tail Whoop|haste|MAPLE|guard|fly|108|28|37|1|heron|spiral crest|4c697b 97876a cbd8db|Mystery snail × heron
+shadow|Snapping Shadow|120|70|2/3|Blackwater Slam|push|Mudjaw Clamp|bind|MARSH|hunt|boat|155|29|44|1|shell|ear claw|232434 464158 e7c4c5|Snapping turtle × bear × opossum
+invasor|Invasor|40|10|1/x|Jump Attack|leap|Swarm|swarm|UPLAND|guard|fly|43|34|34|5|bug|wing spots|371f27 e43c33 f1d7ba|Asian lady beetle × spotted lanternfly
+fernie|Fernie|100|20|1/2|Antler Attack|push|Fern Slap|slow|MEADOW|shy|land|142|41|64|4|deer|antler leaf|965c32 7ca948 b6eb65|White-tailed deer × fern
+mud|Mudmander|120|30|1/4|Tail Slap|push|Antenna Power|haste|MARSH|guard|boat|117|36|33|1|newt|antenna fin spots|36495a 6c94a2 fcd150|Spotted salamander × marsh slug × bluegill
+poudy|Poudy|60|20|1/3|Muddy Pounce|leap|Shell Spin|push|VERNAL|shy|hop|68|23|49|2|frog|shell mask|676340 759046 f2a64e|Wood frog × painted turtle
+bind|Arachnipede · Plant|100|20|1/3|Bind|bind|Drain|drain|MAPLE|guard|walk|73|29|43|1|crawler|antenna leaf|2d4432 67a347 efb757|House centipede × wolf spider
+torta|TortaBerry|60|20|1/4|Chomp|bind|Berry Blast|haste|SHRUB|guard|walk|75|17|31|1|shell|berry leaf|475538 668c46 d63356|Snapping turtle × wild raspberry
+skiffy|Skiffy|40|20|1/5|Chomp|rend|Energy Spore|haste|MEADOW|shy|fly|56|36|41|2|squirrel|wing plume|876954 d1ad84 ece0b2|Skiff moth × gray squirrel
+swolk|Swolk|40|10|1/5|Peck|sting|Wise Wrap|bind|FLOOD|guard|fly|62|28|37|1|bird|mask tail stripe|5d594d b29c73 f6e4c1|Barred owl × watersnake
+hugpool|Fish Hugger · Pool|40|30|1/5|Bite|venom|Draining Hug|drain|VERNAL|guard|swim|55|27|31|1|serpent|claw fin|34675d 8eb668 cedf95|Watersnake × fishing spider
+speron|Speron|100|30|1/2|Bramble Tap|bind|Rootburst|push|MARSH|shy|fly|103|35|39|1|heron|wing spots|537481 c5d4cf e84635|Spotted lanternfly × great blue heron
+pip|Piptails|120|20|1/4|Peck|sting|Root Energy|haste|UPLAND|guard|fly|84|39|35|2|bird|bud wing stripe|212333 f9f6ef f5b423|Ghost pipe × tiger swallowtail × woodpecker
+gill|BumbleGill · Field|40|10|1/5|Tail Sting|sting|Absorb|drain|MEADOW|shy|fly|48|31|32|4|fish|wing stripe sting|54532f f3cc33 a3dfe6|Bluegill × bumblebee
+meer|Meerark|80|30|1/4|Antler Attack|push|Flying Kick|leap|MEADOW|shy|soar|131|39|43|3|deer|wing antler spots|472c2d ea7633 f7e2aa|Monarch butterfly × deer
+ad|Admanefern|200|50|2/3|Poison Cannon|venom|Fern Slash|haste|MAPLE|hunt|soar|163|34|48|1|shell|wing leaf claw|40562b 82ae37 b14c32|Snapping turtle × red-tailed hawk × poison ivy
+saber|Saberleaf|190|50|3/4|Canopy Pounce|leap|Leaf Fang|haste|UPLAND|hunt|land|168|46|73|1|cat|fang leaf plume|885234 d9a040 a9cf5c|Sabertooth × bobcat × fox × owl × squirrel
+burrow|BurrowBeetle|60|20|1/2|Dirt Attack|blind|Split|guard|MEADOW|guard|walk|51|22|34|1|bug|tail antenna|433538 7a4144 e79b89|Earthworm × ground beetle
+green|Greengi|40|10|1/4|Leaf Slap|slow|Mega Leaf|haste|VERNAL|shy|hop|49|25|55|3|frog|leaf crest|37753e 78bc51 c1ed62|Fern × wood frog
+rod|Rodrigo|60|30|1/4|Golden Dart|leap|Pollen Veil|blind|MEADOW|shy|fly|59|42|38|3|bug|wing bud tail|137259 9fcb56 ffd033|Green darner × goldenrod
+peep|Sunpeeper|120|40|1/2|Shell Spin|push|Glow Paint|drain|MEADOW|guard|walk|92|27|50|1|shell|wing antenna stripe|483e2e f7b928 fcf57b|Painted turtle × spring peeper × paper wasp
+lily2|Tortalily|80|20|1/3|Whirlpool|pull|Blinding Sun|blind|POND|shy|boat|116|28|31|1|shell|lily stripe|32604a b1cb48 fff9c4|Water lily × painted turtle
+bdeer|BumbleDeer|100|30|1/4|Antler Attack|push|Poison Sting|venom|UPLAND|guard|land|138|38|61|3|deer|antler wing stripe|452e23 f4c742 ffe6a7|Two-spotted bumblebee × deer
+foxbar|FoxBar|100|30|1/2|Bite|rend|Sunbeam|blind|UPLAND|hunt|fly|94|36|38|1|hound|wing mask|c4572b 795745 ebdac3|Red fox × barred owl
+leaf|MeadowLeaf|80|30|1/3|Sunbeam|blind|Golden Flare|burn|POND|shy|fly|63|39|33|3|bug|wing leaf tail|ae3823 de692d f2ca3e|Mapleleaf viburnum × autumn meadowhawk
+dee|Dee|160|40|1/2|Sunbeam|blind|Golden Flare|burn|FLOOD|guard|land|169|37|65|3|deer|antler berry bud|634231 90aa46 633962|Black raspberry × deer × tulip tree
+mono|Monarcott|60|20|1/5|Gust|gust|Shield Spore|guard|MEADOW|shy|fly|69|31|51|2|rabbit|ear wing spots|533635 f88132 fce1b9|Monarch × eastern cottontail
+bobee|BobEE Turtea|200|80|1/1|Golden Pulse|drain|Sun Wing|rest|RIDGE|hunt|soar|171|45|62|1|cat|shell wing stripe|613327 e0a028 fde287|Bobcat × hawk × snapping turtle × bumblebee
+trout|Trouthimitzer|80|30|1/4|Spark Jab|stun|Electric Flash|blind|RIDGE|guard|walk|91|37|58|1|cat|lily whisker|8f602e e5a33b fff355|Bobcat × yellow trout lily
+ignis|Ignitishell|100|30|1/2|Fire Blast|burn|Skull Bash|stun|POND|guard|boat|119|31|42|1|shell|pine stripe|4c4438 436e42 f46b2f|Pitch pine × painted turtle
+leopard|Bumbleopard|220|50|2/3|Bumble Bash|push|Skimmer Surge|drain|FLOOD|guard|soar|152|40|58|1|crawler|wing spots antenna|4d392e e4a437 f5edb8|Lady beetle × bumblebee × leopard slug × skimmer
+hug|Fish Hugger · River|60|20|1/3|Leech|drain|Hug|bind|BROOK|hunt|swim|73|30|35|1|serpent|claw stripe|69493d af8559 dbcc99|Watersnake × fishing spider
+granola|Granola|60|0|1/3|Healing Charm|heal|Renew|heal|MEADOW|shy|walk|55|37|50|3|squirrel|crest plume stripe|70462a c79159 f1d2aa|Gray squirrel × chipmunk × titmouse
+east|East|80|30|1/4|Tail Slap|push|Trail Guide|haste|FLOOD|guard|walk|93|33|45|2|hound|paddle ear|a74125 6d4630 e8cca5|Red fox × beaver

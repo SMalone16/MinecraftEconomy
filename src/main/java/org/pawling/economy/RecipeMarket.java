@@ -7,14 +7,17 @@ import java.util.*;
 
 /** Values are based on the cheapest known recipe's ingredient value per output.
  * Raw-cost relaxation uses no markup, so reversible recipe chains cannot compound labor.
- * Retail is at least four times the common raw basis, before guild discounts. */
+ * Explicit catalog entries take priority over generated quotes. */
 final class RecipeMarket {
     record Formula(Material output,int count,List<List<Material>> inputs,boolean processing){}
     static boolean allowed(Material m){
         if(m.isLegacy() || !m.isItem() || m.isAir())return false;
         String n=m.name();
         return !n.endsWith("_SPAWN_EGG") && !n.contains("COMMAND_BLOCK") && !n.contains("STRUCTURE_") &&
-            !Set.of("BEDROCK","BARRIER","LIGHT","DEBUG_STICK","JIGSAW","KNOWLEDGE_BOOK","END_PORTAL_FRAME","REINFORCED_DEEPSLATE","SPAWNER","TRIAL_SPAWNER","VAULT").contains(n);
+            !Set.of("BEDROCK","BARRIER","LIGHT","DEBUG_STICK","JIGSAW","KNOWLEDGE_BOOK","END_PORTAL_FRAME","REINFORCED_DEEPSLATE","SPAWNER","TRIAL_SPAWNER","VAULT",
+                // A bare stack lacks the map id, book, potion or effect components.
+                "FILLED_MAP","WRITTEN_BOOK","ENCHANTED_BOOK","POTION","SPLASH_POTION",
+                "LINGERING_POTION","TIPPED_ARROW","SUSPICIOUS_STEW").contains(n);
     }
     private static List<Material> options(RecipeChoice c){
         if(c instanceof RecipeChoice.MaterialChoice mc)return mc.getChoices();
@@ -47,52 +50,55 @@ final class RecipeMarket {
         sell.forEach((m,c)->{if(allowed(m))cost.put(m,(double)c);});
         // Seed natural and loot inputs, but let recipes determine crafted-only materials.
         for(Material m:Material.values())if(allowed(m) && !crafted.contains(m))cost.putIfAbsent(m,fallback(m));
-        relax(fs,cost);
+        relax(fs,cost,sell.keySet());
         for(Material m:Material.values())if(allowed(m))cost.putIfAbsent(m,(double)sell.getOrDefault(m,(long)fallback(m)));
-        relax(fs,cost);
-        Map<Material,Long> curated=new EnumMap<>(sell);
-        sell.clear();buy.clear();
+        relax(fs,cost,sell.keySet());
+
         for(Material m:Material.values())if(allowed(m)){
             double raw=cost.get(m);
             long base=Math.max(1,(long)Math.floor(raw));
             long value=crafted.contains(m)&&!reversible.contains(m)?Math.max(1,(long)Math.floor(raw*1.5)):base;
-            // Keep established raw-resource prices where no cheaper vanilla recipe exists.
-            if(!crafted.contains(m))value=curated.getOrDefault(m,value);
+            value=sell.getOrDefault(m,value);
             int n=Math.min(16,m.getMaxStackSize());
             long retail=Math.max(value*2+1,(long)Math.ceil(raw*4)+4);
-            sell.put(m,value);buy.put(m,new Market.Retail(n,retail*n));
+            sell.put(m,value);buy.putIfAbsent(m,new Market.Retail(n,retail*n));
+            Market.Retail pack=buy.get(m);
+            if(Job.purchase(pack.cents(),true)<=Job.sale(value,true)*pack.quantity())
+                buy.put(m,new Market.Retail(pack.quantity(),(2*value+1)*pack.quantity()));
         }
     }
     private static double fallback(Material m){
         String n=m.name();
-        if(n.equals("NETHERITE_SCRAP") || n.equals("ANCIENT_DEBRIS"))return 750000;
+        if(n.equals("NETHERITE_SCRAP") || n.equals("ANCIENT_DEBRIS"))return 10000;
         if(n.contains("NETHER_STAR") || n.contains("ELYTRA"))return 1000000;
         // Fortune drops can yield multiple resources per purchased ore block.
         // Price the block above the highest normal harvest, not as cheap stone.
-        if(n.endsWith("DIAMOND_ORE"))return 2000000;
+        if(n.endsWith("DIAMOND_ORE"))return 40000;
         if(n.endsWith("EMERALD_ORE"))return 40000;
         if(n.endsWith("LAPIS_ORE"))return 21600;
         if(n.endsWith("REDSTONE_ORE"))return 2800;
-        if(n.endsWith("COPPER_ORE"))return 20000;
-        if(n.endsWith("IRON_ORE"))return 10000;
+        if(n.endsWith("COPPER_ORE"))return 3000;
+        if(n.endsWith("IRON_ORE"))return 1600;
         if(n.equals("NETHER_GOLD_ORE"))return 24000;
-        if(n.endsWith("GOLD_ORE"))return 14000;
+        if(n.endsWith("GOLD_ORE"))return 3200;
         if(n.endsWith("COAL_ORE"))return 6000;
         if(n.endsWith("QUARTZ_ORE"))return 4000;
         if(n.endsWith("_ORE"))return 2500;
+        if(n.endsWith("_SMITHING_TEMPLATE"))return 70000;
         if(n.endsWith("_LOG") || n.endsWith("_WOOD"))return 300;
         if(n.endsWith("_HEAD") || n.endsWith("_SKULL"))return 10000;
-        if(n.equals("LAVA_BUCKET") || n.equals("WATER_BUCKET") || n.endsWith("_BUCKET"))return 20000;
+        if(n.equals("LAVA_BUCKET") || n.equals("WATER_BUCKET") || n.endsWith("_BUCKET"))return 2450;
         if(n.equals("QUARTZ"))return 1000;
         if(n.contains("BUCKET"))return 15000;
         if(n.endsWith("POTION"))return 1500;
         if(m.isEdible())return 250;
         return 100;
     }
-    private static void relax(List<Formula> fs,Map<Material,Double> cost){
+    private static void relax(List<Formula> fs,Map<Material,Double> cost,Set<Material> fixed){
         for(int pass=0;pass<80;pass++){
             boolean changed=false;
             for(Formula f:fs){
+                if(fixed.contains(f.output()))continue;
                 double sum=0;
                 for(List<Material> choices:f.inputs()){
                     double min=Double.POSITIVE_INFINITY;

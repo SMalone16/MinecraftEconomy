@@ -29,6 +29,13 @@ public final class Rules {
         public boolean contains(int bx,int bz) {return bx>=minX() && bx<=maxX() && bz>=minZ() && bz<=maxZ();}
         public boolean intersects(Plot p){return minX()<=p.maxX() && maxX()>=p.minX() && minZ()<=p.maxZ() && maxZ()>=p.minZ();}
         public boolean inside(){return settlement(minX(),minZ()) && settlement(maxX(),maxZ());}
+        public String directions(int bx,int bz){
+            if(contains(bx,bz))return "Arrived • Inside your plot";
+            int dx=x-bx,dz=z-bz;
+            String east=dx==0?"":Math.abs(dx)+(dx>0?" east":" west");
+            String south=dz==0?"":Math.abs(dz)+(dz>0?" south":" north");
+            return east+(dx!=0 && dz!=0?" • ":"")+south;
+        }
         public int squareFeet() { return Math.multiplyExact(Math.multiplyExact(width,depth),9); }
         public long price(long rate) { return Math.multiplyExact(squareFeet(),rate); }
     }

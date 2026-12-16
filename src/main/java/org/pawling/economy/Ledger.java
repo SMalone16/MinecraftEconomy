@@ -95,11 +95,24 @@ final class Ledger {
             throw failure;
         }
     }
-    boolean selectJob(UUID id,Job job) throws IOException {
-        Job previous=jobs.get(id);
-        if(previous==job)return false;
-        jobs.put(id,job);
-        try{save();return true;}catch(IOException|RuntimeException ex){if(previous==null)jobs.remove(id);else jobs.put(id,previous);throw ex;}
+    static final long EXIT_FEE=500;
+    enum JobResult { CHANGED, UNCHANGED, SHORT }
+    JobResult changeJob(UUID id,Job next,long day) throws IOException {
+        Job old=jobs.get(id);
+        if(old==next)return JobResult.UNCHANGED;
+        Rules.Account prior=Objects.requireNonNull(accounts.get(id));
+        long fee=old==null?0:EXIT_FEE;
+        if(prior.cents()<fee)return JobResult.SHORT;
+        String reason=old==null?"Joined "+next:"Left "+old+" (-"+Rules.money(fee)+")";
+        if(next==null)jobs.remove(id);else jobs.put(id,next);
+        try{
+            // commit restores the wallet if the atomic ledger replacement fails.
+            commit(id,prior.atDay(day).change(-fee,reason),null);
+            return JobResult.CHANGED;
+        }catch(IOException|RuntimeException ex){
+            if(old==null)jobs.remove(id);else jobs.put(id,old);
+            throw ex;
+        }
     }
     private void save() throws IOException {
         YamlConfiguration yaml=new YamlConfiguration();

@@ -1,56 +1,63 @@
-# TigerCraft Settlement 0.5.0
+# Settlement 0.6.0
 
-Use **/jobs** to choose a profession or switch. Select a different job and click the emerald to confirm. Only your current job grants perks. Wallets, land, daily counts and inventory carry over. Visit town for guild trades.
+**TigerCraft • Paper 1.21.11 • Java 21**
 
-- **Mining Guild** — Right-click the lodestone or its sign. Stay close while the guild checks for a dark, two-block-high opening on stone or deepslate. It searches the closest columns first within 64 blocks horizontally, at least 10 blocks below town, outside the commons, roads and owned plots. It leaves you in town if it cannot find a suitable spot. Use **/spawn** to return.
-- **Armory** — Warriors can right-click the crying obsidian or its sign to reach the wilderness outpost. PvP and inventory loss apply there. Use **/armory** to return.
-- **Riding** — Left Shift dismounts in the updated browser client. **/dismount** also works.
-- **Navigation** — X and Z refresh every second in the sidebar. The Land Office wall fills in after the initial 384 × 384 terrain survey. Returning to the office resends the nine tiles.
-- **Slow connections** — Above 500 ms, the server limits that player's chunk send distance to three if it was higher. Ten consecutive one-second samples at 1–400 ms restore the previous setting.
+Start with **/assets**. Your wallet, last transaction, profession, daily allowances and property deeds are all there. Use **/jobs** to compare jobs. Your first job is free.
 
-The matching TigerCraft build contains the inventory, map renderer and mounted input fixes. Existing towns get the travel blocks during setup. The notes below describe earlier playtests.
+## Find your land
 
-# Minecraft Economy — Playtest 2: Settlement & Wilderness
+1. Buy from a parcel sign or visit the Land Office near spawn. Each listing shows the area, boundaries, center and price. The emerald confirms the purchase.
+2. Follow the sidebar toward the center. Positive X is east and positive Z is south. The directions change to **Arrived** when you cross the property line. No teleport is needed.
+3. Use **/assets** or **/properties** from anywhere in the settlement world to select a deed again or stop tracking. Each paper shows the inclusive X and Z boundaries. Land value uses the current price per square foot. Inventory items stay in the inventory.
+4. Build for free inside the boundary, including directly above and below the lot. The block you place determines ownership. A bed or door that extends across the boundary can still be blocked or charged.
 
-## Goal
-To succeed, players:
-1. **Work / sell goods to earn money.**
-2. **Buy property.**
-3. **Build a house.**
+One block spans three simulated feet. A 7 × 17 lot measures 21 × 51 feet, or 1,071 ft². At $0.25 per ft² the purchase costs $267.75.
 
-This is an early civilization simulation for Math Lab: survey land using coordinates, compare prices and areas, gather resources, manufacture goods and use your earnings to settle. No real money, commands, prefab homes or formal jobs/contracts yet.
+| Location | Building and water |
+| --- | --- |
+| Your land | Free placement and excavation. Collect and pour water. |
+| Open or unowned land | Five free placements per day by default. The next costs $5 and each additional placement costs $2 more. Ordinary excavation costs $1 per block. Collect water here. |
+| Town, roads and other players’ properties | Protected. Use town vendors and workstations, and fill buckets at the well just west of spawn. |
+| Wilderness | Building is unrestricted. PvP and inventory loss apply. Lava pouring is allowed here. |
 
-## First launch
-Use a dedicated, backed-up world and run `CLASSROOM_PLUGINS=economy bash startup.sh` in the TigerCraft server. Use /js/ in the browser. The Paper 1.21.11 / Java 21 target and declared plugin version 0.1.0 remain unchanged for the classroom selector. No identity-reviewed edit, manual setup or extra restart. Offline usernames are not authenticated; restrict access, remove operator permissions and use a disposable classroom test environment.
+Aim at a **source** block with an empty bucket and right-click. Pour water onto your own plot. Water cannot flow from your lot onto neighboring settlement land. Sneak to place blocks against usable furniture. Sleep and portals remain disabled.
 
-**Important migration:** The new town deliberately rebuilds the original protected 25×25 commons (never private parcels); it sets world spawn inside the new town. Back up world/player data and plugin data together before updating. Schema 1 wallets and exact purchased plot boundaries are retained, with a ledger-v1-backup.yml and persisted schema 2 rectangles. Unpurchased legacy lots are replaced. A legacy town/deed outside the new economy square stops initialization rather than silently relocating ownership. For a fresh map with town at (0,0), use a new test world. Do not delete an existing ledger to fix an error.
+## Shop
 
-## Town and land
-- Land office: a wooden room with a north-up, 3×3 wall of locked filled maps, surveying actual terrain in batches. Each unzoomed map covers 128×128 blocks; total 384×384, X/Z −192 through 191 inclusive. The first survey may take several minutes and temporarily show blank portions; cached on disk after completion. Parcel markers and initial walls populate after surveying to avoid synchronous generation spikes. Maps are a static survey, not live building updates. The map wall uses standard item frames for legacy-client compatibility.
-- General store: one building, separate buy/sell signs, shared crafting tables and furnaces. Furnaces are shared, so do not leave valuable items unattended. Town is protected against block edits.
-- New parcels are varied rectangular lots, none more than 64 blocks per side; purchased legacy squares are grandfathered. Listing shows only area and center X/Z; price on confirmation. No teleport, terrain description or resource preview. Simulated scale is 3 ft per block, 9 ft² per footprint block; land $0.25/ft² by default.
-- Four corners receive fence-post signs. On purchase, cobblestone walls appear along the border in batches, without charging for them. The owner can remove them free; completed walls are not rebuilt on restart. Natural terrain is not flattened. Obstructions/steep terrain can leave gaps and markers may be on elevated surfaces; live terrain tests are required.
-- Owner can excavate free and outsiders cannot edit private property. Unowned land in the economy has excavation rules. Wilderness is outside the square.
+The first row of the general supply shop has buckets and pickaxes. Hover for prices. Left-click to buy a pack or right-click for one unit. Single tools always cost the displayed price. The sell stall lists plain matching goods you carry. Left-click sells one, right-click up to eight and shift-click up to 32. Named, enchanted, damaged and filled storage items stay in your inventory.
 
-## Regional rules
-| Rule | Economy square | Wilderness |
-|---|---|---|
-| PvP | Blocked (including cross-border direct/projectile attacks) | Enabled |
-| Death | Keep inventory and XP | Drop inventory and normal XP |
-| Hostile mobs | Spiders only, 25% HP and damage; other hostiles removed | 2× HP and attack damage; extra daylight creepers/spiders |
-| Building | First 5/day free; $5, $7, $9... thereafter | Free |
-| Excavating | $10 per ordinary unowned block, except exempt resources/vegetation | Free |
-| Lumber | 64 harvested log/wood blocks per player per Minecraft day, across both regions | Same |
-| Hunting | 3 distinct food animals attacked/day | Unrestricted |
-Flowers, foliage, grass, saplings, crops and ores are exempt from excavation fines. No money means an unaffordable action is canceled. Existing starting balance $100 and land rate are retained; the new fine values live in settlement-v2 config keys. A day remains 24,000 world ticks, sleep disabled. Portals remain disabled. Indirect environmental damage, potion effects and boundary interactions need live testing; not a general anti-cheat.
+| Pickaxe | General store | Mining Guild |
+| --- | ---: | ---: |
+| Wooden | $13.44 | $10.76 |
+| Stone | $14.62 | $11.70 |
+| Copper | $21.36 | $17.09 |
+| Iron | $48.36 | $38.69 |
+| Golden | $93.36 | $74.69 |
+| Diamond | $903.36 | $722.69 |
+| Netherite | $4,323.36 | $3,458.69 |
 
-## Store and labor
-Prices are cents internally. Sell logs $3, coal $15, raw copper $10, raw iron $25, diamond $5,000. Diamonds may not be accessible in the stable 1.12 browser client; the price does not add diamond deposits. Copper and other post-1.12 item icons depend on protocol mapping. Native item icons replace paper except land deeds. Large catalogs have page arrows.
+The starting wallet is $100. A bucket costs $45, so a player can buy both a bucket and an iron pickaxe with $6.64 left. Material resale values include $1.50 for raw copper, $4 for raw iron, $5 for an iron ingot, $10 for a gold ingot and $100 for a diamond. Upgrading diamond gear to netherite includes a $440 ingot and a $700 template in the ingredient cost. Gear resale adds 50% labor, rounded up to the cent. Regular retail is twice that resale value. Other recipes use the least expensive known inputs, output counts and a cooking allowance. See Market.java and RecipeMarket.java for the full catalog.
 
-Crafted goods use a curated recipe cost plus 50% labor divided by output quantity (round down to cents). Smelted iron is $30, including a $5 fuel/processing allowance; a bucket costs 3×$30 = $90 in inputs, plus $45 labor = **$135** resale. The allowance models one $15 coal across those three ingots; actual vanilla fuel usage can differ. Many tools, armor, weapons, processed building goods and foods are supported; not every Minecraft recipe is priced. Retail has a markup; avoid compression/decompression price loops and cheap ingredient resale. Only plain undamaged/unenchanted goods match the shop. Shop price table is in Market.java; old config sell-cents/packs entries are ignored. No formal employment yet.
+## Professions
 
-## Tests and maintenance
-- `mvn -B clean verify` runs arithmetic, geometry, startup and quota regression tests. GitHub Actions publishes dist/MinecraftEconomy.jar only after main builds pass.
-- Live playtest: check shop icons and pagination, map orientation/coverage on /js/, corner signs, walls on steep land, migration, PvP in both directions, projectile boundary, death drops, monster HP/damage and day spawning, 64-log reset, crafting and smelting resale, full inventory and simultaneous purchases. Check day transitions, crash recovery and server tick time with Spark.
-- Shared furnace contents, indirect griefing, taming, potion/projectile edge cases and arbitrary recipe arbitrage are not fully secured. The ledger is atomic but not transactional with world/inventory saves. Keep paired backups; do not use public unauthenticated identities.
-- `economy setup` is a console-only repair/initialization retry; `economy credit NAME DOLLARS` is console-only teacher assistance.
+**/jobs** lets you join, switch directly, or quit. Choose your current job to leave it, or type **/quitjob**. Confirming a quit or switch costs exactly **$5**. Joining while unemployed is free. A wallet below $5 keeps its current profession. Switching preserves deeds, items and daily counters.
+
+| Job | Perks |
+| --- | --- |
+| Farmer | Use the community farm. |
+| Lumberjack | Lift the daily logging cap and boost sapling growth. |
+| Hunter | Lift the animal quota and increase arrow damage. |
+| Miner | Mine deep stone without ordinary excavation fines. Use the Mining Guild lodestone to search for a cave within 64 blocks. |
+| Warrior | Earn hostile mob bounties. Use the Armory crying obsidian or /wilderness for the outpost. Return with /armory. |
+
+Guild trades are available in town. Matching goods get 20% more on sale and 20% off purchases, with discounts rounded down to whole cents. Use **/spawn** inside the settlement. Press Left Shift or use **/dismount** to leave a horse.
+
+## Running a class
+
+Use the matching **tigercraft** branch of mc-web-client2026. Run `SESSION=economy06 bash startup.sh --lab economy` for a new session. The classroom launcher pins the plugin commit and SHA-256. For an existing class, stop Paper, preserve a backup, then copy the world folders, profiles.json, eula.txt and plugins/MinecraftEconomy data into a new session before provisioning. Keep the old session intact. Never reset the ledger to solve a startup problem.
+
+The Land Office map is a static 384 × 384 survey of X and Z from −192 to 191. Allow time for nine tiles to finish on first launch. Above 500 ms ping the server reduces outgoing chunk distance for that player. Ten stable samples at 1–400 ms restore it.
+
+Teacher console commands include `economy credit NAME DOLLARS` and `economy setup`. Keep guest sessions restricted and operator-free. Back up world and ledger together. A ledger write is atomic, while a world save and inventory update can occur separately.
+
+[Read the interface plan and 1.21.11 audit](UI-AND-AUDIT.md). Run `mvn -B clean verify` with Java 21 before releasing.

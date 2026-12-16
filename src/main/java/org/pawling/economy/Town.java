@@ -1,6 +1,8 @@
 package org.pawling.economy;
 
 import org.bukkit.*;
+import net.kyori.adventure.text.Component;
+import org.bukkit.block.sign.Side;
 import org.bukkit.block.*;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.*;
@@ -100,6 +102,11 @@ final class Town {
         put(9,y+1,9,Material.CRYING_OBSIDIAN);
         sign(3,y+2,9,"travel:mine","MINER","Cave • /spawn");
         sign(9,y+2,9,"travel:war","WARRIOR","Outpost • PvP");
+        for(int dx=-4;dx<=-3;dx++)for(int dz=6;dz<=7;dz++){
+            put(dx,y-1,dz,Material.STONE_BRICKS);
+            put(dx,y,dz,Material.WATER);
+        }
+        sign(-4,y+1,5,"well","WATER","Use a bucket");
         installMaps(y);
         for(Rules.Plot retired:ledger.retired)retireMarkers(retired);
         planRoads();
@@ -110,6 +117,11 @@ final class Town {
             if(ledger.owners.containsKey(p.id()))enqueueWall(p);
         }
         plugin.getLogger().info("Town ready at "+x(0)+", "+z(0)+". Terrain survey and parcel markers populate in batches.");
+    }
+    boolean well(Location l){
+        return world.equals(l.getWorld()) && l.getBlockY()==floor()
+            && l.getBlockX()>=x(-4) && l.getBlockX()<=x(-3)
+            && l.getBlockZ()>=z(6) && l.getBlockZ()<=z(7);
     }
     int floor(){return state.getInt("floor");}
     boolean farm(Location l){return l.getWorld().equals(world) && l.getBlockX()>=x(-11) && l.getBlockX()<=x(-7) && l.getBlockZ()>=z(7) && l.getBlockZ()<=z(11) && l.getBlockY()>=floor() && l.getBlockY()<=floor()+2;}
@@ -199,7 +211,7 @@ final class Town {
     private void ensureVendor(int dx,int y,int dz,String kind,String title){
         Location loc=new Location(world,x(dx)+0.5,y,z(dz)+0.5);
         for(Entity e:world.getNearbyEntities(loc,2,2,2))if(e instanceof Villager && kind.equals(vendor(e)))return;
-        world.spawn(loc,Villager.class,v->{v.setAI(false);v.setInvulnerable(true);v.setPersistent(true);v.setSilent(true);v.setCustomName(title);v.setCustomNameVisible(true);v.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind);});
+        world.spawn(loc,Villager.class,v->{v.setAI(false);v.setInvulnerable(true);v.setPersistent(true);v.setSilent(true);v.customName(Component.text(title));v.setCustomNameVisible(true);v.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind);});
     }
     void ensureGolems(){
         long defenders=world.getNearbyEntities(spawn(),25,12,25).stream().filter(e->defender(e) && e instanceof IronGolem && !e.isDead()).count();
@@ -304,7 +316,8 @@ final class Town {
     }
     private void sign(int dx,int y,int dz,String key,String title,String detail){
         Block block=b(dx,y,dz);block.setType(Material.OAK_SIGN,false);
-        Sign s=(Sign)block.getState();s.setLine(0,title);s.setLine(1,detail);s.setLine(2,"Right-click");
+        Sign s=(Sign)block.getState();var front=s.getSide(Side.FRONT);
+        front.line(0,Component.text(title));front.line(1,Component.text(detail));front.line(2,Component.text("Right-click"));
         s.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,key);s.setWaxed(true);s.update(true,false);
     }
     private final List<MapView> maps=new ArrayList<>();
@@ -417,8 +430,9 @@ final class Town {
         Block post=surfaceAir(x,z);if(post==null || !post.getRelative(BlockFace.UP).getType().isAir())return;
         post.setType(Material.OAK_FENCE,false);
         Block signBlock=post.getRelative(BlockFace.UP);signBlock.setType(Material.OAK_SIGN,false);
-        Sign s=(Sign)signBlock.getState();s.setLine(0,"Parcel "+p.id().replace("parcel-","").replace("plot-","L"));
-        s.setLine(1,p.squareFeet()+" ft2");s.setLine(2,"X:"+x+" Z:"+z);s.setLine(3,"Click to buy");
+        Sign s=(Sign)signBlock.getState();var front=s.getSide(Side.FRONT);
+        front.line(0,Component.text("Parcel "+p.id().replace("parcel-","").replace("plot-","L")));
+        front.line(1,Component.text(p.squareFeet()+" ft²"));front.line(2,Component.text("X:"+x+" Z:"+z));front.line(3,Component.text("Click to buy"));
         s.setWaxed(true);s.getPersistentDataContainer().set(markerKey,PersistentDataType.STRING,p.id());s.update(true,false);
     }
     boolean unownedMarker(Block block){

@@ -1,9 +1,16 @@
 name: MinecraftEconomy
-version: 0.5.0
+version: 0.6.0
 main: org.pawling.economy.EconomyPlugin
-api-version: '1.21'
+api-version: '1.21.11'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
+  assets:
+    description: Review money, job, daily limits and deeds. Select land to navigate.
+    aliases: [properties, deeds, wallet, settlement]
+    usage: /assets
+  quitjob:
+    description: Confirm leaving your job for $5.
+    usage: /quitjob
   dismount:
     description: Leave your current mount.
     usage: /dismount

@@ -70,7 +70,7 @@ final class Sanctuary implements Listener {
     ItemStack card(Pet pet,String action){
         FieldGuide s=game.guide.get(pet.species());
         Material icon=s.aquatic()?Material.TROPICAL_FISH:s.flying()?Material.FEATHER:s.mount()?Material.SADDLE:Material.MOSS_BLOCK;
-        return game.plugin.item(icon,"§a"+s.name()+" §f"+(int)Math.ceil(pet.hp())+"/"+s.hp()+" HP",
+        return game.plugin.item(icon,"§a"+s.name()+" Lv "+pet.level()+" §f"+(int)Math.ceil(pet.hp())+"/"+s.hp()+" HP",
             List.of("§b"+s.rarity()+" • "+s.home().title,"§f"+s.note(),"§e"+s.move()+" • "+s.power()+" / "+s.effect(),
                 "§6Every third • "+s.charged()+" "+s.fraction(),"§f"+action));
     }
@@ -98,11 +98,7 @@ final class Sanctuary implements Listener {
             if(active && b.s.mount()){
                 m.button(col+27,game.plugin.item(Material.SADDLE,b.ridden()?"Dismount":"Ride • "+b.s.motion(),
                     List.of("WASD • Space to jump or rise","Look to steer • Ctrl descends • Shift exits")),()->{
-                        if(game.out.get(id)!=b)return;
-                        p.closeInventory();
-                        if(b.ridden()){p.leaveVehicle();return;}
-                        if(p.isInsideVehicle() || p.getLocation().distanceSquared(b.pos())>36 || !p.hasLineOfSight(b.mob)){p.sendMessage("Move closer to your companion first.");return;}
-                        b.mob.getPathfinder().stopPathfinding();b.mob.addPassenger(p);
+                        mount(p,b);
                     });
             }
         }
@@ -122,17 +118,25 @@ final class Sanctuary implements Listener {
         }
         p.openInventory(m.inv);
     }
+    void mount(Player p,Swamp.Body b){
+        if(game.out.get(p.getUniqueId())!=b)return;
+        p.closeInventory();
+        if(b.ridden()){p.leaveVehicle();return;}
+        if(p.isInsideVehicle() || p.getLocation().distanceSquared(b.pos())>36 || !p.hasLineOfSight(b.mob)){p.sendMessage("Move closer to your companion first.");return;}
+        b.mob.getPathfinder().stopPathfinding();b.mob.addPassenger(p);
+    }
     void transfer(Player p,Block door,int page,Pet pet){
         var body=game.out.get(p.getUniqueId());
         if(body!=null && body.tag.equals(pet.tag()))game.recall(p);
         game.change(p.getUniqueId(),pet,pet.transfer());open(p,door,page);
     }
-    void heal(Player p,Pet pet,int amount){
+    void heal(Player p,Pet pet,int amount){heal(p,pet,amount,true);}
+    void heal(Player p,Pet pet,int amount,boolean reopen){
         UUID id=p.getUniqueId();
         var b=game.out.get(id);
         if(b!=null)game.sync(b);
         int max=game.guide.get(pet.species()).hp();
-        if(!game.book.get(id).contains(pet)){open(p,null,0);return;}
+        if(!game.book.get(id).contains(pet)){if(reopen)open(p,null,0);return;}
         if(pet.hp()>=max){p.sendMessage("Already at full HP.");return;}
         for(ItemStack item:p.getInventory().getStorageContents()){
             if(item==null || item.getPersistentDataContainer().getOrDefault(game.tonic,PersistentDataType.INTEGER,0)!=amount)continue;
@@ -140,7 +144,7 @@ final class Sanctuary implements Listener {
             if(game.change(id,pet,healed)){
                 item.subtract();
                 if(b!=null && b.tag.equals(pet.tag()))b.mob.setHealth(healed.hp());
-                open(p,null,0);
+                if(reopen)open(p,null,0);
             }
             return;
         }

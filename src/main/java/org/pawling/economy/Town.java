@@ -17,7 +17,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
-/** Town generation is confined to the original 25x25 public commons.
+/** Town generation is confined to public commons.
  * Parcel furniture is air-only and never rebuilds a completed owner's wall. */
 final class Town {
     private final JavaPlugin plugin;
@@ -69,8 +69,9 @@ final class Town {
         }catch(IOException ex){throw new IllegalStateException("Cannot save town state",ex);}
     }
     private int x(int dx){return ledger.originX+dx;} private int z(int dz){return ledger.originZ+dz;}
-    private Block b(int dx,int y,int dz){return world.getBlockAt(x(dx),y,z(dz));}
-    private void put(int dx,int y,int dz,Material m){b(dx,y,dz).setType(m,false);}
+    Block b(int dx,int y,int dz){return world.getBlockAt(x(dx),y,z(dz));}
+    void put(int dx,int y,int dz,Material m){b(dx,y,dz).setType(m,false);}
+    int radius(){return state.getBoolean("expanded")?18:12;}
     void setup(){
         int y;
         if(!state.getBoolean("built")){
@@ -78,13 +79,19 @@ final class Town {
             List<Integer> heights=new ArrayList<>();
             for(int dz=-10;dz<=10;dz+=5)for(int dx=-10;dx<=10;dx+=5)heights.add(world.getHighestBlockYAt(x(dx),z(dz),HeightMap.MOTION_BLOCKING_NO_LEAVES));
             Collections.sort(heights);y=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-9,heights.get(heights.size()/2)+1));
+            Rules.Plot square=new Rules.Plot("town",x(0),z(0),37,37);
+            state.set("expanded",ledger.plots.stream().noneMatch(square::intersects));
             state.set("floor",y);save();
-            for(int dz=-12;dz<=12;dz++)for(int dx=-12;dx<=12;dx++){
+            for(int dz=-radius();dz<=radius();dz++)for(int dx=-radius();dx<=radius();dx++){
                 // Raised foundation with four-block skirt; no edits outside commons.
                 for(int h=y-4;h<y;h++)put(dx,h,dz,Material.COBBLESTONE);
                 put(dx,y,dz,Material.STONE_BRICKS);
                 for(int h=y+1;h<=y+6;h++)put(dx,h,dz,Material.AIR);
             }
+            if(radius()==18){
+                new Village(this,y).build();
+                world.setSpawnLocation(x(0),y+1,z(3),180f);
+            }else{
             building(-11,-1,-10,2,y,true);
             building(1,11,-10,2,y,false);
             for(int dx=-2;dx<=2;dx++)for(int dz=3;dz<=11;dz++)put(dx,y,dz,Material.GRAVEL);
@@ -95,9 +102,14 @@ final class Town {
             for(int dx=3;dx<=9;dx+=2){put(dx,y+1,-8,Material.CRAFTING_TABLE);put(dx,y+1,-6,Material.FURNACE);}
             // Exit path and safe world spawn.
             world.setSpawnLocation(x(0),y+1,z(7));
+            }
             state.set("built",true);save();
         } else y=state.getInt("floor");
+        if(radius()==18)new Village(this,y).vendors();
+        else{
         buildGuilds(y);
+        sign(-2,y+1,4,"swamp","Frost Mart","Balls & ice");
+        sign(2,y+1,4,"heal","+ Heal party +","Free care");
         put(3,y+1,9,Material.LODESTONE);
         put(9,y+1,9,Material.CRYING_OBSIDIAN);
         sign(3,y+2,9,"travel:mine","MINER","Cave • /spawn");
@@ -107,11 +119,12 @@ final class Town {
             put(dx,y,dz,Material.WATER);
         }
         sign(-4,y+1,5,"well","WATER","Use a bucket");
+        }
         installMaps(y);
         for(Rules.Plot retired:ledger.retired)retireMarkers(retired);
         planRoads();
         ensureGolems();
-        Bukkit.getScheduler().runTaskLater(plugin,()->{if(plugin.isEnabled())ensureGolems();},100L);
+        Bukkit.getScheduler().runTaskLater(plugin,()->{if(plugin.isEnabled()){ensureGolems();installMaps(y);if(radius()==18)new Village(this,y).vendors();}},100L);
         for(Rules.Plot p:ledger.plots){
             enqueueCorners(p);
             if(ledger.owners.containsKey(p.id()))enqueueWall(p);
@@ -124,7 +137,7 @@ final class Town {
             && l.getBlockZ()>=z(6) && l.getBlockZ()<=z(7);
     }
     int floor(){return state.getInt("floor");}
-    boolean farm(Location l){return l.getWorld().equals(world) && l.getBlockX()>=x(-11) && l.getBlockX()<=x(-7) && l.getBlockZ()>=z(7) && l.getBlockZ()<=z(11) && l.getBlockY()>=floor() && l.getBlockY()<=floor()+2;}
+    boolean farm(Location l){int a=radius()==18?2:-11,c=radius()==18?10:7;return l.getWorld().equals(world) && l.getBlockX()>=x(a) && l.getBlockX()<=x(a+4) && l.getBlockZ()>=z(c) && l.getBlockZ()<=z(c+4) && l.getBlockY()>=floor() && l.getBlockY()<=floor()+2;}
     boolean road(Location l){return roads.contains(key(l.getBlockX(),l.getBlockZ()));}
     private long key(int x,int z){return ((long)x<<32)|(z&0xffffffffL);}
     String parcelSign(Block b){
@@ -133,17 +146,36 @@ final class Town {
     }
     String vendor(Entity e){return e.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);}
     boolean defender(Entity e){return e.getPersistentDataContainer().has(defenderKey,PersistentDataType.BYTE);}
-    Location minePad(){return new Location(world,x(3)+0.5,floor()+1,z(9)+0.5);}
+    Location minePad(){return new Location(world,x(radius()==18?-3:3)+0.5,floor()+1,z(radius()==18?13:9)+0.5);}
     Job pad(Block block){
         int h=block.getY()-floor();
+        if(radius()==18){
+            if(block.getZ()!=z(13) || (h!=1 && h!=2))return null;
+            return block.getX()==x(-3)?Job.MINER:block.getX()==x(12)?Job.WARRIOR:null;
+        }
         if(block.getZ()!=z(9) || (h!=1 && h!=2))return null;
         if(h==2 && block.getType()!=Material.OAK_SIGN)return null;
         if(block.getX()==x(3) && b(3,floor()+1,9).getType()==Material.LODESTONE)return Job.MINER;
         if(block.getX()==x(9) && b(9,floor()+1,9).getType()==Material.CRYING_OBSIDIAN)return Job.WARRIOR;
         return null;
     }
-    Location armory(){return new Location(world,x(9)+0.5,floor()+1,z(8)+0.5);}
-    Location spawn(){return new Location(world,x(0)+0.5,floor()+1,z(7)+0.5);}
+    Location armory(){return new Location(world,x(radius()==18?12:9)+0.5,floor()+1,z(radius()==18?11:8)+0.5);}
+    String counter(Block block){
+        if(radius()!=18 || block.getY()!=floor()+1 || block.getZ()!=z(-12))return null;
+        int dx=block.getX()-x(0);
+        return Math.abs(dx)>3?null:dx>0?"heal":"swamp";
+    }
+    private int arrival;
+    Location arrival(){
+        if(radius()!=18)return spawn();
+        for(int i=0;i<40;i++){
+            int index=Math.floorMod(arrival++*13,40);
+            Location at=new Location(world,x(index%10-5)+.5,floor()+1,z(index/10+2)+.5,180f,0);
+            if(world.getNearbyPlayers(at,1.1).isEmpty())return at;
+        }
+        return spawn();
+    }
+    Location spawn(){return new Location(world,x(0)+0.5,floor()+1,z(radius()==18?3:7)+0.5);}
     Location outpost(){
         int y=state.getInt("outpost-y",Integer.MIN_VALUE);
         if(y==Integer.MIN_VALUE){
@@ -208,20 +240,47 @@ final class Town {
         if(job==Job.MINER){put(x1+1,y+1,z1+2,Material.BLAST_FURNACE);put(x2-1,y+1,z1+2,Material.FURNACE);}
         sign((x1+x2)/2,y+1,z1,"job:"+job.name(),job.hall,"Join / trade");
     }
-    private void ensureVendor(int dx,int y,int dz,String kind,String title){
+    void ensureVendor(int dx,int y,int dz,String kind,String title){
         Location loc=new Location(world,x(dx)+0.5,y,z(dz)+0.5);
-        for(Entity e:world.getNearbyEntities(loc,2,2,2))if(e instanceof Villager && kind.equals(vendor(e)))return;
+        boolean present=false;
+        for(Entity e:world.getNearbyEntities(loc,2,2,2))if(e instanceof Villager && kind.equals(vendor(e))){
+            if(present)e.remove();
+            present=true;
+        }
+        if(present)return;
         world.spawn(loc,Villager.class,v->{v.setAI(false);v.setInvulnerable(true);v.setPersistent(true);v.setSilent(true);v.customName(Component.text(title));v.setCustomNameVisible(true);v.getPersistentDataContainer().set(vendorKey,PersistentDataType.STRING,kind);});
     }
+    boolean nearTown(Location l){
+        return world.equals(l.getWorld()) && Math.abs(l.getBlockX()-x(0))<=radius()+6 && Math.abs(l.getBlockZ()-z(0))<=radius()+6;
+    }
+    private List<IronGolem> guards(){
+        return world.getEntitiesByClass(IronGolem.class).stream()
+            .filter(g->!g.isDead() && (defender(g) || nearTown(g.getLocation())))
+            .sorted(java.util.Comparator.comparing(this::defender)).toList();
+    }
+    boolean full(IronGolem incoming){
+        return guards().stream().filter(g->!g.equals(incoming)).limit(3).count()>=3;
+    }
     void ensureGolems(){
-        long defenders=world.getNearbyEntities(spawn(),25,12,25).stream().filter(e->defender(e) && e instanceof IronGolem && !e.isDead()).count();
-        for(int i=(int)Math.min(2,defenders);i<2;i++){int dx=i==0?-2:6;world.spawn(new Location(world,x(dx)+0.5,floor()+1,z(3)+0.5),IronGolem.class,g->{g.setPlayerCreated(true);g.setPersistent(true);g.setInvulnerable(true);g.getPersistentDataContainer().set(defenderKey,PersistentDataType.BYTE,(byte)1);});}
+        int count=0;
+        for(IronGolem g:guards()){
+            if(count>=3){g.remove();continue;}
+            if(defender(g) && !nearTown(g.getLocation()))g.teleport(spawn());
+            count++;
+        }
+        for(int i=count;i<2;i++){
+            int dx=i==0?-2:6;
+            world.spawn(new Location(world,x(dx)+0.5,floor()+1,z(3)+0.5),IronGolem.class,g->{
+                g.setPlayerCreated(true);g.setPersistent(true);g.setInvulnerable(true);
+                g.getPersistentDataContainer().set(defenderKey,PersistentDataType.BYTE,(byte)1);
+            });
+        }
     }
     // BFS on aligned 2x2 cells, sharing road segments and never crossing deeds.
     private boolean roadCell(int xx,int zz){
         for(int dx=0;dx<2;dx++)for(int dz=0;dz<2;dz++){
             int ax=xx+dx,az=zz+dz;
-            if(!Rules.settlement(ax,az) || (Math.abs(ax-x(0))<=12 && Math.abs(az-z(0))<=12))return false;
+            if(!Rules.settlement(ax,az) || (Math.abs(ax-x(0))<=radius() && Math.abs(az-z(0))<=radius()))return false;
             if(ledger.plots.stream().anyMatch(p->p.contains(ax,az)))return false;
         }
         return true;
@@ -234,7 +293,7 @@ final class Town {
     }
     private void planRoads(){
         if(roadsQueued)return;roadsQueued=true;
-        int sx=x(13),sz=z(2);
+        int sx=x(radius()+1),sz=z(2);
         if(!roadCell(sx,sz))return;
         long root=key(sx,sz);
         Map<Long,Long> parent=new HashMap<>();Deque<Long> queue=new ArrayDeque<>();
@@ -314,7 +373,7 @@ final class Town {
         // Floor torches, positioned away from map wall and vendor signs.
         put(x1+1,y+1,z2-1,Material.TORCH);put(x2-1,y+1,z2-1,Material.TORCH);
     }
-    private void sign(int dx,int y,int dz,String key,String title,String detail){
+    void sign(int dx,int y,int dz,String key,String title,String detail){
         Block block=b(dx,y,dz);block.setType(Material.OAK_SIGN,false);
         Sign s=(Sign)block.getState();var front=s.getSide(Side.FRONT);
         front.line(0,Component.text(title));front.line(1,Component.text(detail));front.line(2,Component.text("Right-click"));
@@ -322,9 +381,11 @@ final class Town {
     }
     private final List<MapView> maps=new ArrayList<>();
     private final Set<UUID> viewers=new HashSet<>();
+    private int mapX(){return radius()==18?-11:-7;}
+    private int mapZ(){return radius()==18?-15:-9;}
     void showMaps(Player p){
         Location l=p.getLocation();
-        if(Math.abs(l.getBlockX()-x(-7))>15 || Math.abs(l.getBlockZ()-z(-9))>15 || mapChunk<576){
+        if(Math.abs(l.getBlockX()-x(mapX()))>15 || Math.abs(l.getBlockZ()-z(mapZ()))>15){
             viewers.remove(p.getUniqueId());return;
         }
         if(viewers.add(p.getUniqueId()))maps.forEach(p::sendMap);
@@ -333,11 +394,12 @@ final class Town {
     private void installMaps(int y){
         viewers.clear();
         maps.clear();
+        Set<Integer> ids=new HashSet<>();
         for(int row=0;row<3;row++)for(int col=0;col<3;col++){
             int index=row*3+col;
             String key="maps."+index;
             MapView view=state.contains(key)?Bukkit.getMap(state.getInt(key)):null;
-            if(view==null){view=Bukkit.createMap(world);state.set(key,view.getId());save();}
+            if(view==null || !ids.add(view.getId())){view=Bukkit.createMap(world);ids.add(view.getId());state.set(key,view.getId());save();}
             view.setWorld(world);view.setScale(MapView.Scale.CLOSEST);
             view.setCenterX(-128+128*col);view.setCenterZ(-128+128*row);
             view.setTrackingPosition(false);view.setUnlimitedTracking(false);view.setLocked(true);
@@ -353,16 +415,20 @@ final class Town {
             });
             ItemStack item=new ItemStack(Material.FILLED_MAP);
             MapMeta meta=(MapMeta)item.getItemMeta();meta.setMapView(view);item.setItemMeta(meta);
-            Location loc=new Location(world,x(-8+col)+0.5,y+4-row+0.5,z(-9)+0.5);
+            Location loc=new Location(world,x(mapX()-1+col)+0.5,y+4-row+0.5,z(mapZ())+0.5);
             ItemFrame frame=null;
             for(Entity entity:world.getNearbyEntities(loc,0.8,0.8,0.8)){
-                if(entity instanceof ItemFrame f && Objects.equals(f.getPersistentDataContainer().get(frameKey,PersistentDataType.INTEGER),index)){frame=f;break;}
+                if(entity instanceof ItemFrame f && f.getLocation().getBlock().equals(loc.getBlock()) && f.getPersistentDataContainer().has(frameKey)){
+                    if(frame==null && Objects.equals(f.getPersistentDataContainer().get(frameKey,PersistentDataType.INTEGER),index))frame=f;
+                    else f.remove();
+                }
             }
             if(frame==null){
                 frame=world.spawn(loc,ItemFrame.class,f->{f.setFacingDirection(BlockFace.SOUTH,true);f.setFixed(true);f.getPersistentDataContainer().set(frameKey,PersistentDataType.INTEGER,index);});
             }
             maps.add(view);
-            frame.setItem(item,false);frame.setFixed(true);
+            frame.setFacingDirection(BlockFace.SOUTH,true);frame.setRotation(Rotation.NONE);
+            frame.setItem(item,false);frame.setFixed(true);frame.setInvulnerable(true);
         }
         if(!mapStarted && mapChunk<576){mapStarted=true;Bukkit.getScheduler().runTaskTimer(plugin,this::survey,1L,2L);}
     }
@@ -399,7 +465,7 @@ final class Town {
                         Block top=world.getHighestBlockAt(wx,wz,HeightMap.MOTION_BLOCKING);
                         pixels[(wz+192)*384+wx+192]=surface(top.getType(),top.getY());
                     }
-                    mapChunk++;if(mapChunk==576)revision++;
+                    mapChunk++;if(mapChunk%48==0){revision++;viewers.clear();}
                     if(mapChunk==576){Files.write(pixelsPath,pixels);plugin.getLogger().info("All nine terrain maps completed.");}
                 }catch(Exception ex){plugin.getLogger().warning("Survey: "+ex.getMessage());}
                 finally{mapBusy=false;}

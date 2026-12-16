@@ -34,6 +34,8 @@ final class Swamp implements Listener,PluginMessageListener {
     final Set<UUID> locked=new HashSet<>();
     final Map<UUID,Integer> rest=new HashMap<>();
     final Sanctuary menus;
+    final Journal journal;
+    final ItemStack[] balls=new ItemStack[4];
     final Encounters fights;
     int tick;
     static final class Body {
@@ -41,7 +43,7 @@ final class Swamp implements Listener,PluginMessageListener {
         final FieldGuide s;
         final UUID owner,tag;
         LivingEntity enemy;
-        int next,hits,immune,stun,aim,steer,lastInput,alert,attackAt=-100;
+        int level,next,hits,immune,stun,aim,steer,lastInput,alert,attackAt=-100;
         Vector heading;
         Location wander;
         Body(Pig mob,FieldGuide s,UUID owner,UUID tag){
@@ -56,7 +58,7 @@ final class Swamp implements Listener,PluginMessageListener {
         guide=FieldGuide.load();
         book=new CollectionBook(plugin.getDataFolder().toPath().resolve("companions"),guide);
         ball=new NamespacedKey(plugin,"element_ball");tonic=new NamespacedKey(plugin,"tonic");
-        menus=new Sanctuary(this);fights=new Encounters(this);
+        menus=new Sanctuary(this);journal=new Journal(this);fights=new Encounters(this);
     }
     void start(){
         for(Listener l:List.of(this,menus,fights))Bukkit.getPluginManager().registerEvents(l,plugin);
@@ -68,6 +70,7 @@ final class Swamp implements Listener,PluginMessageListener {
             ItemStack item=plugin.item(Material.SNOWBALL,"§b"+names[i]+" Ball",List.of("§fThrow at a wild creature",(25*(i+1))+"% • full-health common","Weaken it first for better odds."));
             int tier=i+1;
             item.editMeta(m->m.getPersistentDataContainer().set(ball,PersistentDataType.INTEGER,tier));
+            balls[i]=item;
             NamespacedKey key=new NamespacedKey(plugin,"ball_"+tier);
             Bukkit.removeRecipe(key);
             Bukkit.addRecipe(new ShapelessRecipe(key,item).addIngredient(materials[i]).addIngredient(Material.REDSTONE));
@@ -113,6 +116,7 @@ final class Swamp implements Listener,PluginMessageListener {
     @EventHandler public void join(PlayerJoinEvent e){
         Player p=e.getPlayer();
         p.sendMessage("§aGreat Swamp §f• P or /creatures • Craft a metal ingot or diamond with redstone dust. Throw to catch!");
+        for(Pet pet:book.get(p.getUniqueId()))journal.observe(p,pet.species(),true);
         for(int i=1;i<=4;i++)p.discoverRecipe(new NamespacedKey(plugin,"ball_"+i));
     }
     @EventHandler(ignoreCancelled=true) public void launch(PlayerLaunchProjectileEvent e){
@@ -134,13 +138,14 @@ final class Swamp implements Listener,PluginMessageListener {
         if(b==null || !b.wild() || !b.mob.isValid() || b.mob.isDead() || b.mob.getHealth()<=0){p.sendActionBar(Component.text("Aim at a living wild creature."));return;}
         UUID id=p.getUniqueId();
         if(!p.isOnline() || !world.equals(p.getWorld()) || book.count(id)>=3)return;
-        double chance=b.s.chance(tier,b.mob.getHealth());
+        double chance=Growth.odds(b.s.chance(tier,b.mob.getHealth()),journal.seconds(p)>0);
         if(random.nextDouble()>=chance){
             p.sendActionBar(Component.text(b.s.name()+" escaped • "+round(chance*100)+"% chance"));
             world.spawnParticle(Particle.CLOUD,b.mob.getEyeLocation(),9,.25,.25,.25,.03);
             fights.alert(b,p);return;
         }
-        if(!change(id,null,new Pet(UUID.randomUUID(),b.s.id(),b.mob.getHealth(),false)))return;
+        if(!change(id,null,new Pet(UUID.randomUUID(),b.s.id(),b.mob.getHealth(),false,Growth.threshold(b.level))))return;
+        journal.observe(p,b.s.id(),true);
         world.spawnParticle(Particle.HAPPY_VILLAGER,b.mob.getEyeLocation(),18,.3,.4,.3);
         p.playSound(p.getLocation(),Sound.ENTITY_PLAYER_LEVELUP,.6f,1.6f);
         remove(b,false);
@@ -176,6 +181,7 @@ final class Swamp implements Listener,PluginMessageListener {
         });
         Bukkit.getMobGoals().removeAllGoals(pig);
         Body b=new Body(pig,s,owner,pet==null?null:pet.tag());
+        b.level=pet==null?Growth.wild(Math.hypot(l.getX()-world.getSpawnLocation().getX(),l.getZ()-world.getSpawnLocation().getZ())):pet.level();
         bodies.put(pig.getUniqueId(),b);
         if(owner!=null){out.put(owner,b);b.next=rest.getOrDefault(owner,0);}
         return b;
@@ -233,7 +239,7 @@ final class Swamp implements Listener,PluginMessageListener {
         }
     }
     boolean allowed(int x,int z){
-        return world.isChunkLoaded(x>>4,z>>4) && max(abs(x),abs(z))>18 && ledger.plots.stream().noneMatch(q->q.contains(x,z));
+        return world.isChunkLoaded(x>>4,z>>4) && !plugin.hub(new Location(world,x,64,z)) && ledger.plots.stream().noneMatch(q->q.contains(x,z));
     }
     Block surface(int x,int z){return world.getHighestBlockAt(x,z,HeightMap.MOTION_BLOCKING_NO_LEAVES);}
     void step(){
@@ -333,18 +339,29 @@ final class Swamp implements Listener,PluginMessageListener {
     void frame(Player p){
         Body mine=out.get(p.getUniqueId());
         Location l=p.getLocation();
-        StringBuilder buf=new StringBuilder(max(abs(l.getBlockX()),abs(l.getBlockZ()))<=12?"Town":FieldGuide.habitat(l.getBlockX(),l.getBlockZ()).title)
+        Body focus=journal.sight(p);
+        StringBuilder buf=new StringBuilder(plugin.hub(l)?"Town":FieldGuide.habitat(l.getBlockX(),l.getBlockZ()).title)
             .append('|').append(mine==null?-1:mine.mob.getEntityId()).append('|').append(mine!=null && mine.aim>tick?1:0)
-            .append('|').append(mine!=null && mine.ridden()?1:0).append('|').append(book.count(p.getUniqueId()));
+            .append('|').append(mine!=null && mine.ridden()?1:0).append('|').append(book.count(p.getUniqueId()))
+            .append('|').append(focus==null?-1:focus.mob.getEntityId()).append('|').append(journal.seconds(p));
         for(Body b:bodies.values()){
             if(l.distanceSquared(b.pos())>64*64)continue;
+            if(tick%30==0 && l.distanceSquared(b.pos())<16*16 && !journal.seen(p,b.s.id()) && p.hasLineOfSight(b.mob)){
+                Vector dir=b.mob.getEyeLocation().toVector().subtract(p.getEyeLocation().toVector());
+                if(dir.lengthSquared()>.01 && dir.normalize().dot(l.getDirection())>.77)journal.observe(p,b.s.id(),false);
+            }
             buf.append('\n').append(b.mob.getEntityId()).append('|').append(b.s.id()).append('|').append((int)ceil(b.mob.getHealth()))
-                .append('|').append(b.wild()?1:0).append('|').append(tick-b.attackAt<10?1:0).append('|').append(max(0,b.next-tick));
+                .append('|').append(b.wild()?1:0).append('|').append(tick-b.attackAt<10?1:0).append('|').append(max(0,b.next-tick)).append('|').append(b.level)
+                .append('|').append(fights.move(b));
         }
         p.sendPluginMessage(plugin,CHANNEL,buf.toString().getBytes(StandardCharsets.UTF_8));
     }
     @Override public void onPluginMessageReceived(String channel,Player p,byte[] data){
-        if(!CHANNEL.equals(channel) || !plugin.active(p) || p.isDead() || data.length<1 || data.length>4)return;
+        if(!CHANNEL.equals(channel) || !plugin.active(p) || p.isDead() || data.length<1 || data.length>37)return;
+        if(data[0]>=6 && data[0]<=10){
+            if(p.getOpenInventory().getType()==org.bukkit.event.inventory.InventoryType.CRAFTING)journal.command(p,data);
+            return;
+        }
         Body b=out.get(p.getUniqueId());
         if(data[0]==1 && data.length==1 && p.getOpenInventory().getType()==org.bukkit.event.inventory.InventoryType.CRAFTING){
             if(b!=null)b.aim=0;

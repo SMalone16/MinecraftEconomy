@@ -28,7 +28,7 @@ final class Encounters implements Listener {
         e.setCancelled(true);
         if(e.getHand()!=EquipmentSlot.HAND)return;
         if(p.getUniqueId().equals(b.owner))arm(p,b);
-        else if(b.wild())p.sendActionBar(Component.text(b.s.name()+" • "+b.s.rarity()+" • "+(int)ceil(b.mob.getHealth())+"/"+b.s.hp()+" HP"));
+        else if(b.wild())p.sendActionBar(Component.text(b.s.name()+" • Lv "+b.level+" • "+b.s.rarity()+" • "+(int)ceil(b.mob.getHealth())+"/"+b.s.hp()+" HP"));
     }
     @EventHandler(priority=EventPriority.LOWEST) public void hurt(EntityDamageEvent e){
         Body b=body(e.getEntity());if(b==null)return;
@@ -126,21 +126,27 @@ final class Encounters implements Listener {
         if(effect.equals("desperate") && b.mob.getHealth()<30)damage*=1.6;
         if(effect.equals("swarm"))damage+=min(40,4*b.mob.getNearbyEntities(6,4,6).stream().filter(game::known).count());
         if(other==null)damage=charged?min(8,full*fraction*.65):min(8,damage/8);
+        damage*=Growth.strength(b.level);
         b.next=game.tick+max(28,72-s.pace()/2);b.hits++;b.attackAt=game.tick;
         Vector ray=target.getEyeLocation().toVector().subtract(b.mob.getEyeLocation().toVector());
         if(ray.lengthSquared()<.001)ray=new Vector(0,0,1);
         Vector dir=ray.clone().normalize();game.face(b,dir);
+        var dust=new Particle.DustOptions(Color.fromRGB(Integer.parseInt(s.colors().split(" ")[charged?2:1],16)),charged?1.35f:.9f);
         for(double d=0;d<ray.length();d+=.45)
-            game.world.spawnParticle(charged?Particle.END_ROD:Particle.CRIT,b.mob.getEyeLocation().add(dir.clone().multiply(d)),1,0,0,0,0);
+            game.world.spawnParticle(Particle.DUST,b.mob.getEyeLocation().add(dir.clone().multiply(d)),1,0,0,0,0,dust);
         game.world.playSound(target.getLocation(),charged?Sound.BLOCK_AMETHYST_BLOCK_CHIME:Sound.ENTITY_PLAYER_ATTACK_SWEEP,.6f,1.25f);
         Player owner=b.wild()?null:Bukkit.getPlayer(b.owner);
-        if(owner!=null)owner.sendActionBar(Component.text(s.name()+" • "+name+" → "+target.getName()));
+        String announcement=s.name()+" Lv "+b.level+" • "+name+" → "+target.getName();
+        if(owner!=null)owner.sendActionBar(Component.text(announcement));
+        if(target instanceof Player hit)hit.sendActionBar(Component.text(announcement));
         if(damage>0){
             // Attribute commanded damage to its trainer so hunting limits and land protections still apply.
             target.damage(damage,owner==null?b.mob:owner);
             if(target.getHealth()>=hp)return;
             if(other!=null && other.wild() && owner!=null)alert(other,b.mob);
         }
+        if(owner!=null && (other!=null || target instanceof Monster || target instanceof Player))
+            game.journal.reward(owner,b,other==null?5:other.level,target.isDead());
         if(effect.equals("drain") || effect.equals("rest"))heal(b,hp-target.getHealth());
         if(effect.equals("rest"))b.next+=50;
         if(target.isDead())return;

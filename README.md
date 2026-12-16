@@ -1,4 +1,4 @@
-# Settlement 0.7.0 • Great Swamp
+# Settlement 0.8.0 • Great Swamp
 
 **Press P** for your party. Start by crafting one redstone dust with a copper ingot. [Find the 60 forms, ball odds, controls and combat rules](GREAT-SWAMP.md).
 
@@ -59,7 +59,7 @@ Guild trades are available in town. Matching goods get 20% more on sale and 20% 
 
 ## Running a class
 
-Use the matching **tigercraft** branch of mc-web-client2026. Run `SESSION=economy06 bash startup.sh --lab economy` for a new session. The classroom launcher pins the plugin commit and SHA-256. For an existing class, stop Paper, preserve a backup, then copy the world folders, profiles.json, eula.txt and plugins/MinecraftEconomy data into a new session before provisioning. Keep the old session intact. Never reset the ledger to solve a startup problem.
+Use the matching **great-swamp-07** release branch of mc-web-client2026. Run `SESSION=swamp08 bash startup.sh --lab economy` for a new session. The classroom launcher pins the plugin commit and SHA-256. For an existing class, stop Paper, preserve a backup, then copy the world folders, profiles.json, eula.txt and plugins/MinecraftEconomy data into a new session before provisioning. Keep the old session intact. Never reset the ledger to solve a startup problem.
 
 The Land Office map is a static 384 × 384 survey of X and Z from −192 to 191. Allow time for nine tiles to finish on first launch. Above 500 ms ping the server reduces outgoing chunk distance for that player. Ten stable samples at 1–400 ms restore it.
 

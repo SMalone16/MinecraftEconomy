@@ -144,8 +144,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         return true;
     }
     private boolean safeZone(Location l){return inWorld(l.getWorld()) && Rules.settlement(l.getBlockX(),l.getBlockZ());}
-    private boolean hub(Location l) {
-        return Math.abs((long)l.getBlockX()-ledger.originX)<=12 && Math.abs((long)l.getBlockZ()-ledger.originZ)<=12;
+    boolean hub(Location l) {
+        return Math.abs((long)l.getBlockX()-ledger.originX)<=town.radius() && Math.abs((long)l.getBlockZ()-ledger.originZ)<=town.radius();
     }
     private Rules.Plot plotAt(Location l) {
         for(Rules.Plot p:plots) if(p.contains(l.getBlockX(),l.getBlockZ())) return p;
@@ -179,7 +179,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         boolean first=!ledger.accounts.containsKey(p.getUniqueId());
         String oldName=ledger.names.put(p.getUniqueId(),p.getName());
         if((first || !p.getName().equals(oldName)) && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
-        if(first)p.teleport(world.getSpawnLocation().add(0.5,0,0.5));
+        if(first)p.teleport(town.arrival());
         hud(p);
         p.showTitle(Title.title(Component.text("Settlement",NamedTextColor.GOLD),
             Component.text(job(p)==null?"/jobs to start • /assets for deeds":"/assets for your wallet and deeds")));
@@ -361,6 +361,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(!active(p)) { e.setCancelled(true); return; }
         Location l=b.getLocation();
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND){
+            String counter=town.counter(b);
+            if(counter!=null){e.setCancelled(true);openVendor(p,counter);return;}
             Job destination=town.pad(b);
             if(destination!=null){
                 e.setCancelled(true);
@@ -413,8 +415,45 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    @EventHandler(ignoreCancelled=true)
+    public void golemSpawn(CreatureSpawnEvent e){
+        if(town!=null && e.getEntity() instanceof IronGolem g && town.nearTown(e.getLocation()) && town.full(g))e.setCancelled(true);
+    }
+    @EventHandler(ignoreCancelled=true)
+    public void golemMove(io.papermc.paper.event.entity.EntityMoveEvent e){
+        if(town==null || !(e.getEntity() instanceof IronGolem g))return;
+        if(town.nearTown(e.getFrom())!=town.nearTown(e.getTo()) && (town.defender(g) || town.nearTown(e.getTo()) && town.full(g)))e.setCancelled(true);
+    }
+    @EventHandler
+    public void loaded(org.bukkit.event.world.EntitiesLoadEvent e){
+        if(ready && world.equals(e.getWorld()) && e.getEntities().stream().anyMatch(g->g instanceof IronGolem && (town.defender(g) || town.nearTown(g.getLocation()))))
+            Bukkit.getScheduler().runTask(this,()->town.ensureGolems());
+    }
+    private static final long[] PRICES={600,1200,2400,4800,1500};
+    private void frost(Player p){
+        Menu m=menu(MenuType.FROST,27,"Frost Mart • "+Rules.money(account(p).cents()));
+        String[] tiers={"Copper","Iron","Gold","Diamond"};
+        for(int i=0;i<4;i++)add(m,10+i,i,item(Material.SNOWBALL,"§b"+tiers[i]+" Ball • "+Rules.money(PRICES[i]),
+            List.of("§7Throw at a wild form","§f"+(25*(i+1))+"% • healthy common")));
+        add(m,16,4,item(Material.BLUE_ICE,"§bBlue raspberry ice • $15",List.of("Drink now • 2× catch chance","60 seconds • refreshes duration")));
+        p.openInventory(m.inventory);
+    }
+    private void checkout(Player p,int i){
+        Rules.Account a=account(p);
+        if(a.cents()<PRICES[i]){note(p,"Insufficient funds.");return;}
+        if(i<4 && p.getInventory().firstEmpty()<0 && Arrays.stream(p.getInventory().getStorageContents())
+            .noneMatch(t->t!=null && t.isSimilar(swamp.balls[i]) && t.getAmount()<t.getMaxStackSize())){
+            note(p,"Make inventory space.");return;
+        }
+        if(!save(p,a.change(-PRICES[i],"Frost Mart"),null))return;
+        if(i==4){p.closeInventory();swamp.journal.drink(p);}
+        else{p.getInventory().addItem(swamp.balls[i].clone());frost(p);}
+    }
     private void openVendor(Player p,String kind){
         switch(kind){
+            case "swamp"->frost(p);
+            case "heal"->swamp.journal.heal(p);
+            case "clinic"->note(p,"Use the illuminated counter on the right for free party care.");
             case "well"->note(p,"Use an empty bucket on the water beside this sign.");
             case "land"->openLand(p);
             case "market"->openMarket(p);
@@ -447,7 +486,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         UUID id=p.getUniqueId();
         if(!searching.add(id))return;
         note(p,"Looking for a nearby cave…");
-        new CaveSearch(town,world,ledger.originX+3,ledger.originZ+9,
+        new CaveSearch(town,world,town.minePad().getBlockX(),town.minePad().getBlockZ(),
             l->safeZone(l) && !hub(l) && owner(l)==null && !town.road(l),
             ()->p.isOnline() && active(p) && !p.isDead() && !p.isInsideVehicle()
                 && hasJob(p,Job.MINER) && p.getLocation().distanceSquared(town.minePad())<49,
@@ -606,7 +645,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Objective ob=board.getObjective("settlement");
         if(ob!=null) for(int i=0;i<lines.size();i++) if(old==null || old.size()!=lines.size() || !old.get(i).equals(lines.get(i)))ob.getScore(lines.get(i)).setScore(lines.size()-i);
     }
-    private enum MenuType { LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS,ASSETS,QUIT }
+    private enum MenuType { FROST,LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS,ASSETS,QUIT }
     private static final class Menu implements InventoryHolder {
         final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild; Rules.Plot localPlot;
         Menu(MenuType type) { this.type=type; }
@@ -715,6 +754,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             switch(m.type) {
+                case FROST -> checkout(p,(Integer)choice);
                 case LAND -> {if("assets".equals(choice))assets(p);else confirm(p,(Rules.Plot)choice);}
                 case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
                 case MARKET -> {if(m.guild==null || hasJob(p,m.guild)){trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);openMarket(p,m.page,m.guild);}}
@@ -814,7 +854,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             if(name.equals("jobs")){jobs(p);return true;}
             if(name.equals("spawn")){
                 if(!safeZone(p.getLocation()))note(p,"Cannot use /spawn in the wilderness.");
-                else p.teleport(town.spawn());
+                else p.teleport(town.arrival());
                 return true;
             }
             if(name.equals("wilderness") || name.equals("armory")){

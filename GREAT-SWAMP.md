@@ -5,8 +5,8 @@ Look for the habitat name above your party count. Find the two winding brooks no
 ## Your first catch
 
 1. Combine **one redstone dust** with **one copper, iron or gold ingot, or one diamond** in any crafting slots. Select the resulting named snowball. Aim from a few blocks away and right-click to throw.
-2. Press **P** or type **/creatures**. Each column is one traveling companion. Select the top icon to call or recall it. Calling another returns the previous one to its slot. Stand on clear ground or at the water’s edge for a swimmer.
-3. Buy a pink **+30** or **+80** tonic for **$15** or **$40** in the footer of the blue Buy Goods stall. In P select that bottle below a companion. Healing stops at the card maximum.
+2. Press **P**. Select a party portrait, then **Call** or **Recall**. Calling another returns the previous one to its slot. Stand on clear ground or at the water’s edge for a swimmer. Use **/creatures** for the chest-style controls.
+3. Right-click the glowing counter in Frost Mart to heal the entire living party for free. For field use, buy a **+30** or **+80** tonic for **$15** or **$40** at the General Store. Select the matching tonic on a companion’s page.
 4. Use **/assets** to return to any deed. Open the special Ender Chest at the center. Click the top row to deposit, or a lower row to withdraw. Every deed opens the same personal sanctuary. Each form can occupy three stored slots, separate from your three traveling slots. Ordinary items cannot enter this chest.
 
 | Ball | Full HP common | Half HP common |
@@ -18,12 +18,22 @@ Look for the habitat name above your party count. Find the two winding brooks no
 
 A miss costs a ball. A full party prevents a throw. For stronger cards, divide the uncapped chance by 1 + 0.38 × rarity tier + HP above 80 ÷ 150, then cap at 100%. Missing HP increases the base chance by up to 175% of its original value.
 
+## The square and the journal
+
+Face north from the beacon. The Land Office is on the left, Frost Mart is under the striped awning and the General Store is on the right. Look for the Sawmill and Butcher across the square, then the Farm, Mining Guild and Armory on the south side. New towns cover 37 × 37 blocks. Previously built towns retain their old footprint and gain two signs near the beacon for purchases and care.
+
+Frost Mart sells Copper, Iron, Gold and Diamond Balls at $6, $12, $24 and $48. Buy a $15 blue raspberry ice to drink it immediately. This doubles the final catch chance for 60 real seconds up to 100%. Another cup refreshes the timer. Storage and defeated creatures are excluded from counter healing.
+
+Aim at a form within 24 blocks to see its name, level and HP. Nearby forms you look toward also enter **P → Field guide**. A species stays recorded after defeat. Unowned entries show base values, equivalent to level 5. Diet is field lore. No feeding is required.
+
+Wild forms start at level 5 plus one level per 32 horizontal blocks from spawn, up to level 30 at 800 blocks. Catching preserves that level. Damage gains 4% of base per level above 5 and doubles at 30. HP remains the card maximum. A successful companion attack against a form, monster or opposing player earns 3 XP plus one per three opponent levels. A knockout adds 6 plus the opponent’s level. Ordinary mobs and players count as level 5 for XP. The first level costs 19 XP. Cumulative thresholds use round(180 × (exp((level − 5) / 10) − 1)), giving logarithmic level growth. Old companions start at level 5.
+
 ## Battles and travel
 
 * Left- or right-click your companion. Within six seconds, aim at a mob or opponent and click again. The server traces up to 24 blocks, checks sight and pursues for up to seven seconds. A close attack needs four blocks, a ranged move fourteen. Another order is needed for each attack.
-* One move is available at a time. Every third attack becomes the fraction move. Card HP and basic power apply to creature battles. Fraction hits use the target’s maximum HP and cap at 90. Attacks against vanilla targets scale down to at most eight direct damage. Some moves trade damage for healing, concealment, debuffs or quicker recovery.
+* One move is available at a time. Every third attack becomes the fraction move. Card HP and basic power apply to creature battles. Fraction hits use the target’s maximum HP and cap at 90 before the level bonus. Vanilla targets take at most eight direct damage before that bonus. Some moves trade damage for healing, concealment, debuffs or quicker recovery.
 * Wild predators hunt in the wilderness, defensive forms retaliate and shy ones flee. Player battles require wilderness beyond the settlement square, X and Z from −192 through 191. The game checks the trainers, attackers and targets again before resolving a hit. Town vendors and defenders are protected.
-* Call a mount, stay near it and select the saddle in P. **WASD** moves relative to your view. Use **Space** to jump on land or climb in flight, **Left Ctrl** to descend, **R** to aim while riding and **Shift** or **/dismount** to leave. Land before dismounting. Swimmers need water and return to your party if you travel inland.
+* Call a mount, stay near it and select Ride in P. **WASD** moves relative to your view. Use **Space** to jump on land or climb in flight, **Left Ctrl** to descend, **R** to aim while riding and **Shift** or **/dismount** to leave. Land before dismounting. Swimmers need water and return to your party if you travel inland.
 * The ten habitats are a playable interpretation of the Pawling valley. The terrain uses the eight planned habitat types plus rocky ridges and freshwater marsh. It is a procedural landscape, with a raised town center, dry landings on the twenty deeds, and underground galleries for mining.
 
 ## Card translation

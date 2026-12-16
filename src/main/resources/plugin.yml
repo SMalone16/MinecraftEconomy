@@ -1,9 +1,13 @@
 name: MinecraftEconomy
-version: 0.6.0
+version: 0.7.0
 main: org.pawling.economy.EconomyPlugin
+load: STARTUP
 api-version: '1.21.11'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
+  creatures:
+    description: Open your Great Swamp party.
+    aliases: [party, swamp]
   assets:
     description: Review money, job, daily limits and deeds. Select land to navigate.
     aliases: [properties, deeds, wallet, settlement]

@@ -1,4 +1,9 @@
-# Settlement 0.6.0
+# Settlement 0.7.0 • Great Swamp
+
+**Press P** for your party. Start by crafting one redstone dust with a copper ingot. [Find the 60 forms, ball odds, controls and combat rules](GREAT-SWAMP.md).
+
+Choose Economy (14) in a **fresh TigerCraft session** with the matching client. The launcher selects the Great Swamp overworld generator before Paper starts. For standalone Paper, set `worlds.world.generator` in `bukkit.yml` to `MinecraftEconomy` before first world creation. Standard clients see the underlying scaled mob and can use /creatures. Custom geometry, steering and click targeting require TigerCraft.
+
 
 **TigerCraft • Paper 1.21.11 • Java 21**
 

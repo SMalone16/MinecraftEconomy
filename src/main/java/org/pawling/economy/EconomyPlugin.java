@@ -40,6 +40,11 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private long salePrice(Player p,Job guild,Material m){return Job.sale(sell.get(m),guildRate(p,guild,m,false));}
     private long purchasePrice(Player p,Job guild,Material m){return Job.purchase(packs.get(m).price(),guildRate(p,guild,m,true));}
     private Frontier frontier;
+    private Swamp swamp;
+    boolean protectedMob(Entity e){return town.defender(e)||town.vendor(e)!=null;}
+    boolean canTarget(Player p,LivingEntity e){
+        return !safeZone(e.getLocation()) || (!barred(p,e.getLocation()) && !(e instanceof Villager));
+    }
     // Read from the asynchronous pre-login thread; publish only after successful initialization.
     private volatile boolean ready;
     private NamespacedKey vendorKey;
@@ -51,9 +56,17 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private static final Set<String> CROPS=Set.of("WHEAT","CARROTS","POTATOES","BEETROOTS","MELON","PUMPKIN","SWEET_BERRY_BUSH","CAVE_VINES","CAVE_VINES_PLANT","COCOA","SUGAR_CANE","BAMBOO","KELP","KELP_PLANT","NETHER_WART");
     private static final Set<String> FOOD=Set.of("COW","MOOSHROOM","PIG","SHEEP","CHICKEN","RABBIT","COD","SALMON","TROPICAL_FISH","PUFFERFISH");
 
+    @Override public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String name,String id){return new Valley();}
     @Override public void onEnable() {
         saveDefaultConfig();
         Bukkit.getPluginManager().registerEvents(this,this);
+        // STARTUP exposes the generator before Paper constructs world. Initialize once worlds exist.
+        if(!Bukkit.getWorlds().isEmpty())initialize();
+    }
+    @EventHandler public void loaded(org.bukkit.event.server.ServerLoadEvent e){
+        if(world==null)initialize();
+    }
+    private void initialize(){
         String stage="configuration";
         try {
             // Bukkit's explicit getLong(path, default) bypasses bundled defaults; copy
@@ -90,6 +103,9 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             town.setup();
             stage="wilderness rules";
             frontier.start();
+            stage="Great Swamp";
+            swamp=new Swamp(this,world,ledger);
+            swamp.start();
             stage="HUD scheduler";
             Bukkit.getScheduler().runTaskTimer(this,()->{
                 if(!ready) return;
@@ -103,7 +119,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed during "+stage+"; logins locked to protect game state",ex);
         }
     }
-    @Override public void onDisable(){ready=false;for(Player p:Bukkit.getOnlinePlayers())restoreDistance(p);if(frontier!=null)frontier.stop();}
+    @Override public void onDisable(){ready=false;if(swamp!=null)swamp.stop();for(Player p:Bukkit.getOnlinePlayers())restoreDistance(p);if(frontier!=null)frontier.stop();}
     private long positive(String key) {
         long n=getConfig().getLong(key,-1);
         if(n<1 || n>1_000_000_000L) throw new IllegalArgumentException("Invalid "+key);
@@ -115,7 +131,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         return m;
     }
     private boolean inWorld(World w) { return world!=null && world.equals(w); }
-    private boolean active(Player p) { return ready && inWorld(p.getWorld()); }
+    boolean active(Player p) { return ready && inWorld(p.getWorld()); }
     private long day() { return Math.max(0,world.getFullTime()/24000L); }
     private Rules.Account account(Player p) {
         return ledger.accounts.getOrDefault(p.getUniqueId(),new Rules.Account(start,day(),0,Set.of(),"Settlement grant")).atDay(day());
@@ -256,6 +272,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(hasJob(p,Job.HUNTER) && e.getDamager() instanceof AbstractArrow)e.setDamage(e.getDamage()*1.5);
         if(safeZone(e.getEntity().getLocation()) && ((barred(p,e.getEntity().getLocation()) && !(e.getEntity() instanceof Spider)) || e.getEntity() instanceof Hanging)) { e.setCancelled(true); return; }
         if(!safeZone(e.getEntity().getLocation())) return;
+        if(swamp!=null && swamp.known(e.getEntity()))return;
         String type=e.getEntityType().name();
         if(!FOOD.contains(type)) {
             if(e.getEntity() instanceof Animals || e.getEntity() instanceof Fish || e.getEntity() instanceof Villager || e.getEntity() instanceof ArmorStand) { e.setCancelled(true); note(p,"Only food animals may be hunted."); }
@@ -598,7 +615,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     private Menu menu(MenuType type,int size,String title) {
         Menu m=new Menu(type); m.inventory=Bukkit.createInventory(m,size,Component.text(title)); return m;
     }
-    private ItemStack item(Material material,String name,List<String> lore) {
+    ItemStack item(Material material,String name,List<String> lore) {
         ItemStack i=new ItemStack(material); ItemMeta meta=i.getItemMeta();
         var text=net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection();
         meta.displayName(text.deserialize(name));
@@ -662,6 +679,10 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             long price=purchasePrice(p,guild,mat);
             add(m,slot++,mat,item(mat,"§e"+mat.name().replace('_',' '),pack.quantity()==1?List.of("Buy one • "+Rules.money(price)):List.of("Left: "+pack.quantity()+" for "+Rules.money(price),"Right: 1 for "+Rules.money((price+pack.quantity()-1)/pack.quantity()))));
         }
+        if(guild==null){
+            add(m,48,30,swamp.menus.tonic(30));
+            add(m,50,80,swamp.menus.tonic(80));
+        }
         navigation(m,goods.size());
         m.inventory.setItem(49,item(Material.GOLD_INGOT,"Wallet "+Rules.money(account(p).cents()),List.of("Prices include any guild bonus.")));
         p.openInventory(m.inventory);
@@ -697,7 +718,14 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 case LAND -> {if("assets".equals(choice))assets(p);else confirm(p,(Rules.Plot)choice);}
                 case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
                 case MARKET -> {if(m.guild==null || hasJob(p,m.guild)){trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);openMarket(p,m.page,m.guild);}}
-                case PACKS -> {if(m.guild==null || hasJob(p,m.guild))buyPack(p,(Material)choice,m.guild,e.isRightClick());}
+                case PACKS -> {
+                    if(choice instanceof Integer hp && m.guild==null){
+                        long price=hp*50L;
+                        Rules.Account a=account(p);
+                        if(a.cents()<price || p.getInventory().firstEmpty()<0){note(p,"Check funds and free inventory space.");return;}
+                        if(save(p,a.change(-price,"Swamp tonic"),null))p.getInventory().addItem(swamp.menus.tonic(hp));
+                        openPacks(p,m.page,null);
+                    }else if(m.guild==null || hasJob(p,m.guild))buyPack(p,(Material)choice,m.guild,e.isRightClick());}
                 case ASSETS -> {
                     if(choice instanceof Rules.Plot plot && p.getUniqueId().equals(ledger.owners.get(plot.id()))){
                         routes.put(p.getUniqueId(),plot);p.closeInventory();hud(p);
@@ -732,7 +760,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Rules.Account a=account(p); long cost=plot.price(landRate);
         if(a.cents()<cost) { note(p,"Insufficient funds: "+Rules.money(cost)); return; }
         if(save(p,a.change(-cost,"Purchased "+plot.id()),plot.id())) {
-            p.closeInventory();town.enqueueWall(plot);routes.put(p.getUniqueId(),plot);hud(p);
+            p.closeInventory();town.enqueueWall(plot);swamp.menus.furnish(plot);routes.put(p.getUniqueId(),plot);hud(p);
             p.sendMessage("§aPurchased "+plot.id()+" • Center X "+plot.x()+" Z "+plot.z());
             p.sendMessage(bounds(plot)+" • Build free inside these boundaries. /assets for directions.");
         }
@@ -776,6 +804,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         String name=command.getName().toLowerCase(Locale.ROOT);
         if(!name.equals("economy")){
             if(!(sender instanceof Player p) || !active(p)){sender.sendMessage("Player in the settlement required.");return true;}
+            if(name.equals("creatures")){swamp.menus.open(p,null,0);return true;}
             if(name.equals("dismount")){
                 if(!p.leaveVehicle())note(p,"No mount to leave.");
                 return true;

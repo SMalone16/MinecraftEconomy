@@ -1,0 +1,62 @@
+package org.pawling.economy;
+
+import java.util.*;
+import java.io.IOException;
+import java.nio.file.*;
+
+/** An owner has one file, regardless of how many property doors point to it.
+ * All mutations replace the old file before publishing the new immutable list. */
+final class CollectionBook {
+    record Pet(UUID tag,String species,double hp,boolean stored){
+        Pet heal(double newHP){return new Pet(tag,species,newHP,stored);}
+        Pet transfer(){return new Pet(tag,species,hp,!stored);}
+    }
+    private final Path dir;
+    private final Map<String,FieldGuide> guide;
+    private final Map<UUID,List<Pet>> byPlayer=new HashMap<>();
+    CollectionBook(Path dir,Map<String,FieldGuide> guide)throws IOException{
+        this.dir=Files.createDirectories(dir);this.guide=guide;
+        try(var paths=Files.newDirectoryStream(dir,"*.party")){
+            for(Path path:paths){
+                UUID who=UUID.fromString(path.getFileName().toString().replace(".party",""));
+                List<Pet> items=new ArrayList<>();
+                for(String row:Files.readAllLines(path)){
+                    String[] a=row.split(",");
+                    if(a.length!=4 || !Set.of("true","false").contains(a[3]))throw new IOException("Invalid companion record "+who);
+                    items.add(new Pet(UUID.fromString(a[0]),a[1],Double.parseDouble(a[2]),Boolean.parseBoolean(a[3])));
+                }
+                validate(items);
+                byPlayer.put(who,List.copyOf(items));
+            }
+        }
+    }
+    List<Pet> get(UUID who){return byPlayer.getOrDefault(who,List.of());}
+    long count(UUID who){return get(who).stream().filter(p->!p.stored).count();}
+    private void validate(List<Pet> pets){
+        int carried=0;
+        Set<UUID> tags=new HashSet<>();
+        Map<String,Integer> copies=new HashMap<>();
+        for(Pet p:pets){
+            var s=guide.get(p.species);
+            if(!tags.add(p.tag) || s==null || !(p.hp>0 && p.hp<=s.hp()))throw new IllegalArgumentException("Invalid creature");
+            if(p.stored){
+                if(copies.merge(p.species,1,Integer::sum)>3)throw new IllegalArgumentException("Three of this form are already stored.");
+            }else if(++carried>3)throw new IllegalArgumentException("Your party is full.");
+        }
+    }
+    void change(UUID who,Pet before,Pet after)throws IOException{
+        var list=new ArrayList<>(get(who));
+        if(before!=null){
+            int i=list.indexOf(before);
+            if(i<0)throw new IllegalArgumentException("Party changed. Open it again.");
+            if(after==null)list.remove(i);else list.set(i,after);
+        }else list.add(Objects.requireNonNull(after));
+        validate(list);
+        Path tmp=Files.createTempFile(dir,"party-", ".tmp");
+        try{
+            Files.write(tmp,list.stream().map(p->p.tag+","+p.species+","+p.hp+","+p.stored).toList());
+            Files.move(tmp,dir.resolve(who+".party"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+            byPlayer.put(who,List.copyOf(list));
+        }finally{Files.deleteIfExists(tmp);}
+    }
+}

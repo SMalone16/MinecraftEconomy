@@ -1,4 +1,4 @@
-# Settlement 0.8.0 • Great Swamp
+# Settlement 0.9.0 • Valley and Great Swamp
 
 **Press P** for your party. Start by crafting one redstone dust with a copper ingot. [Find the 60 forms, ball odds, controls and combat rules](GREAT-SWAMP.md).
 
@@ -22,7 +22,7 @@ One block spans three simulated feet. A 7 × 17 lot measures 21 × 51 feet, or 1
 | --- | --- |
 | Your land | Free placement and excavation. Collect and pour water. |
 | Open or unowned land | Five free placements per day by default. The next costs $5 and each additional placement costs $2 more. Ordinary excavation costs $1 per block. Collect water here. |
-| Town, roads and other players’ properties | Protected. Use town vendors and workstations, and fill buckets at the well just west of spawn. |
+| Town, roads and other players’ properties | Protected. Use town vendors and workstations, and fill buckets at the well just east of spawn. |
 | Wilderness | Building is unrestricted. PvP and inventory loss apply. Lava pouring is allowed here. |
 
 Aim at a **source** block with an empty bucket and right-click. Pour water onto your own plot. Water cannot flow from your lot onto neighboring settlement land. Sneak to place blocks against usable furniture. Sleep and portals remain disabled.
@@ -59,9 +59,11 @@ Guild trades are available in town. Matching goods get 20% more on sale and 20% 
 
 ## Running a class
 
-Use the matching **great-swamp-07** release branch of mc-web-client2026. Run `SESSION=swamp08 bash startup.sh --lab economy` for a new session. The classroom launcher pins the plugin commit and SHA-256. For an existing class, stop Paper, preserve a backup, then copy the world folders, profiles.json, eula.txt and plugins/MinecraftEconomy data into a new session before provisioning. Keep the old session intact. Never reset the ledger to solve a startup problem.
+Use the matching TigerCraft 0.9 client and a fresh session. After a clean stop export the previous class with `bash startup.sh --save OLD_SESSION class.tcsave`. Import once with `bash startup.sh --load valley01 class.tcsave` and start with `SESSION=valley01 bash startup.sh --lab 14`. Keep your original session. The import carries player progress and starts with unowned parcels. Give returning students their own private one-use code when moving to another domain.
 
-The Land Office map is a static 384 × 384 survey of X and Z from −192 to 191. Allow time for nine tiles to finish on first launch. Above 500 ms ping the server reduces outgoing chunk distance for that player. Ten stable samples at 1–400 ms restore it.
+On Main Street the storefronts are west of the road. Click the east-side tracks at X 9 for the northern fields and lake, or X 13 for the southern swamp. Press Space to get off. Right-click a rideable companion to mount, left-click to aim on foot or press R to aim while riding.
+
+The Land Office keeps a full-resolution 384 × 384 survey. The survey prioritizes the rail corridor and yields to busy ticks. Run `economy perf` in the console to check server tick time, ping, survey progress, AI path requests, creature traffic and storage. The ordered writer replaces pending versions of each file with the latest snapshot and drains at shutdown. A clean stop is essential. A process crash can lose pending writes, and the world and ledger are saved independently.
 
 Teacher console commands include `economy credit NAME DOLLARS` and `economy setup`. Keep guest sessions restricted and operator-free. Back up world and ledger together. A ledger write is atomic, while a world save and inventory update can occur separately.
 

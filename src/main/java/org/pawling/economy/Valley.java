@@ -4,6 +4,9 @@ import java.util.*;
 import org.bukkit.*;
 import org.bukkit.block.Biome;
 import org.bukkit.generator.*;
+import org.bukkit.block.data.*;
+import org.bukkit.block.data.type.Farmland;
+import org.bukkit.block.data.type.RedstoneRail;
 import static java.lang.Math.*;
 import static org.pawling.economy.FieldGuide.*;
 import static org.pawling.economy.FieldGuide.Habitat.*;
@@ -51,7 +54,7 @@ final class Valley extends ChunkGenerator {
         };
         // Raise a dry landing for each chest, including pond-side lots.
         int distance=distanceToDeed(x,z);
-        return max((int)floor(y),65-distance);
+        return max(Landscape.shape(x,z,(int)floor(y)),65-distance);
     }
     @Override public int getBaseHeight(WorldInfo w,Random random,int x,int z,HeightMap map){
         return max(63,height(x,z,habitat(x,z)))+1;
@@ -102,7 +105,33 @@ final class Valley extends ChunkGenerator {
     @Override public void generateSurface(WorldInfo info,Random rng,int cx,int cz,ChunkData c){
         for(int i=0;i<16;i++)for(int j=0;j<16;j++){
             int x=cx*16+i,z=cz*16+j;
-            if(max(abs(x),abs(z))<=18 || distanceToDeed(x,z)<=4)continue;
+            if(Landscape.platform(x,z)){
+                boolean track=(x==Landscape.NORTH || x==Landscape.SOUTH) && abs(z)<=Landscape.END;
+                c.setBlock(i,66,j,track?Material.REDSTONE_BLOCK:x==7 || x==15?Material.BRICKS:Material.SMOOTH_STONE);
+                if(track){
+                    var rail=(RedstoneRail)Material.POWERED_RAIL.createBlockData();
+                    rail.setShape(Rail.Shape.NORTH_SOUTH);rail.setPowered(true);
+                    c.setBlock(i,67,j,rail);
+                }else if((x==9 || x==13) && abs(z)==Landscape.END+1)c.setBlock(i,67,j,Material.STONE_BRICKS);
+                else if(x==11 && abs(z)>41 && z%14==0){
+                    c.setRegion(i,67,j,i+1,70,j+1,Material.DARK_OAK_FENCE);
+                    c.setBlock(i,70,j,Material.LANTERN);
+                }
+                continue;
+            }
+            if(Landscape.town(x,z) || distanceToDeed(x,z)<=4)continue;
+            if(Landscape.field(x,z)){
+                int u=x<10?x+31:x-18,v=z+95;
+                if(v%12==0 || u%9==0)c.setBlock(i,66,j,Material.DIRT_PATH);
+                else if(u%9==4)c.setBlock(i,66,j,Material.WATER);
+                else {
+                    var soil=(Farmland)Material.FARMLAND.createBlockData();soil.setMoisture(7);
+                    var crop=(Ageable)(v/12%2==0?Material.WHEAT:Material.CARROTS).createBlockData();
+                    crop.setAge(crop.getMaximumAge());
+                    c.setBlock(i,66,j,soil);c.setBlock(i,67,j,crop);
+                }
+                continue;
+            }
             Habitat h=habitat(x,z);
             int y=height(x,z,h)+1;
             int roll=rng.nextInt(100);
@@ -110,8 +139,13 @@ final class Valley extends ChunkGenerator {
                 if(h!=BROOK && roll<10)c.setBlock(i,64,j,Material.LILY_PAD);
                 continue;
             }
-            if(h==RIDGE){if(roll<5)c.setBlock(i,y,j,Material.MOSSY_COBBLESTONE);continue;}
-            boolean forest=h==MAPLE || h==UPLAND || h==FLOOD;
+            if(h==RIDGE){
+                if(y>=103)c.setBlock(i,y-1,j,Material.SNOW_BLOCK);
+                else if(roll<15)c.setBlock(i,y-1,j,Material.MOSSY_COBBLESTONE);
+                else if(y<87)c.setBlock(i,y-1,j,Material.GRASS_BLOCK);
+                if(y>=87 || roll>6)continue;
+            }
+            boolean forest=h==RIDGE || h==MAPLE || h==UPLAND || h==FLOOD;
             if(i>=2 && j>=2 && i<=13 && j<=13 && roll<(forest?6:h==SHRUB?8:0)){
                 int high=h==SHRUB?1:rng.nextInt(3)+4;
                 boolean birch=h==UPLAND && rng.nextBoolean();
@@ -119,7 +153,7 @@ final class Valley extends ChunkGenerator {
                 for(int dy=-1;dy<=1;dy++){
                     int radius=dy==1||h==SHRUB?1:2;
                     for(int a=-radius;a<=radius;a++)for(int b=-radius;b<=radius;b++){
-                        if(abs(a)+abs(b)>radius+1 || !c.getType(i+a,y+high+dy,j+b).isAir())continue;
+                        if(Landscape.platform(x+a,z+b) || Landscape.field(x+a,z+b) || Landscape.town(x+a,z+b) || abs(a)+abs(b)>radius+1 || !c.getType(i+a,y+high+dy,j+b).isAir())continue;
                         Material leaf=h==MAPLE && rng.nextInt(5)==0?Material.CHERRY_LEAVES:birch?Material.BIRCH_LEAVES:Material.OAK_LEAVES;
                         c.setBlock(i+a,y+high+dy,j+b,leaf);
                     }

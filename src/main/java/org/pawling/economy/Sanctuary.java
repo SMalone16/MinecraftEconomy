@@ -123,7 +123,10 @@ final class Sanctuary implements Listener {
         p.closeInventory();
         if(b.ridden()){p.leaveVehicle();return;}
         if(p.isInsideVehicle() || p.getLocation().distanceSquared(b.pos())>36 || !p.hasLineOfSight(b.mob)){p.sendMessage("Move closer to your companion first.");return;}
-        b.mob.getPathfinder().stopPathfinding();b.mob.addPassenger(p);
+        game.cancelPath(b);b.aim=0;b.steer=0;b.heading=null;
+        if(!b.mob.addPassenger(p) || !b.mob.equals(p.getVehicle())){p.sendMessage("Could not mount. Try again on clear ground.");return;}
+        p.sendMessage("Riding "+b.s.name()+" • WASD to steer • R to aim • Shift to exit");
+        game.frame(p);
     }
     void transfer(Player p,Block door,int page,Pet pet){
         var body=game.out.get(p.getUniqueId());

@@ -1,6 +1,6 @@
 # Great Swamp field guide
 
-Look for the habitat name above your party count. Find the two winding brooks north and south of town, then walk the banks into floodplain forest. Watch for a flash of gold where Bumblegill school in the ponds. Listen for a hit and check HP before throwing again. **If a creature reaches 0 HP, it drops meat and is gone permanently.**
+Look for the habitat name above your party count. Ride north to the lake and farm fields or south to the swamp and winding brooks. Watch for a flash of gold where Bumblegill school in the ponds. Listen for a hit and check HP before throwing again. **If a creature reaches 0 HP, it drops meat and is gone permanently.**
 
 ## Your first catch
 
@@ -18,9 +18,9 @@ Look for the habitat name above your party count. Find the two winding brooks no
 
 A miss costs a ball. A full party prevents a throw. For stronger cards, divide the uncapped chance by 1 + 0.38 × rarity tier + HP above 80 ÷ 150, then cap at 100%. Missing HP increases the base chance by up to 175% of its original value.
 
-## The square and the journal
+## Main Street and the journal
 
-Face north from the beacon. The Land Office is on the left, Frost Mart is under the striped awning and the General Store is on the right. Look for the Sawmill and Butcher across the square, then the Farm, Mining Guild and Armory on the south side. New towns cover 37 × 37 blocks. Previously built towns retain their old footprint and gain two signs near the beacon for purchases and care.
+Face north from the beacon. Look left for the striped awnings. From north to south the shops are the Farm, Sawmill, Butcher, Land Office, General Store, Frost Mart with the Clinic, Mining Guild and Armory. The tracks are on the right. Click the nearer track for the lake and the farther one for the swamp. Press Space to get off or stay aboard to the end.
 
 Frost Mart sells Copper, Iron, Gold and Diamond Balls at $6, $12, $24 and $48. Buy a $15 blue raspberry ice to drink it immediately. This doubles the final catch chance for 60 real seconds up to 100%. Another cup refreshes the timer. Storage and defeated creatures are excluded from counter healing.
 
@@ -30,10 +30,10 @@ Wild forms start at level 5 plus one level per 32 horizontal blocks from spawn, 
 
 ## Battles and travel
 
-* Left- or right-click your companion. Within six seconds, aim at a mob or opponent and click again. The server traces up to 24 blocks, checks sight and pursues for up to seven seconds. A close attack needs four blocks, a ranged move fourteen. Another order is needed for each attack.
+* Left-click your companion. Within six seconds, aim at a mob or opponent and click again. The server traces up to 24 blocks, checks sight and pursues for up to seven seconds. A close attack needs four blocks, a ranged move fourteen. Another order is needed for each attack.
 * One move is available at a time. Every third attack becomes the fraction move. Card HP and basic power apply to creature battles. Fraction hits use the target’s maximum HP and cap at 90 before the level bonus. Vanilla targets take at most eight direct damage before that bonus. Some moves trade damage for healing, concealment, debuffs or quicker recovery.
 * Wild predators hunt in the wilderness, defensive forms retaliate and shy ones flee. Player battles require wilderness beyond the settlement square, X and Z from −192 through 191. The game checks the trainers, attackers and targets again before resolving a hit. Town vendors and defenders are protected.
-* Call a mount, stay near it and select Ride in P. **WASD** moves relative to your view. Use **Space** to jump on land or climb in flight, **Left Ctrl** to descend, **R** to aim while riding and **Shift** or **/dismount** to leave. Land before dismounting. Swimmers need water and return to your party if you travel inland.
+* Call a mount, stay near it and right-click it or select Ride in P. **WASD** moves relative to your view. Use **Space** to jump on land or climb in flight, **Left Ctrl** to descend, **R** to aim while riding and **Shift** or **/dismount** to leave. Land before dismounting. Swimmers need water and return to your party if you travel inland.
 * The ten habitats are a playable interpretation of the Pawling valley. The terrain uses the eight planned habitat types plus rocky ridges and freshwater marsh. It is a procedural landscape, with a raised town center, dry landings on the twenty deeds, and underground galleries for mining.
 
 ## Card translation

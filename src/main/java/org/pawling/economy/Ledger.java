@@ -18,12 +18,17 @@ final class Ledger {
     final List<Rules.Plot> plots;
     final List<Rules.Plot> retired=new ArrayList<>();
     private final Path path;
+    SaveQueue queue;
+    volatile long saved;
+    long revision;
     Ledger(Path path,int x,int z) throws IOException,InvalidConfigurationException {
         this.path=path;
         Files.createDirectories(path.getParent());
         YamlConfiguration yaml=new YamlConfiguration();
-        if(Files.exists(path)) {
-            yaml.load(path.toFile());
+        Path transfer=path.resolveSibling("transfer.yml");
+        boolean importing=!Files.exists(path) && Files.exists(transfer);
+        if(importing || Files.exists(path)) {
+            yaml.load((importing?transfer:path).toFile());
             if((yaml.getInt("schema")!=1 && yaml.getInt("schema")!=2 && yaml.getInt("schema")!=3) || !yaml.isInt("origin.x") || !yaml.isInt("origin.z")) throw new IOException("Unsupported or damaged ledger");
             originX=yaml.getInt("origin.x"); originZ=yaml.getInt("origin.z");
             ConfigurationSection a=yaml.getConfigurationSection("accounts");
@@ -37,6 +42,15 @@ final class Ledger {
             }
             ConfigurationSection jobSection=yaml.getConfigurationSection("jobs");
             if(jobSection!=null) for(String id:jobSection.getKeys(false))jobs.put(UUID.fromString(id),Job.valueOf(jobSection.getString(id)));
+            if(importing){
+                if(originX!=0 || originZ!=0 || yaml.getInt("schema")!=3 || !accounts.keySet().containsAll(jobs.keySet()))
+                    throw new IOException("Unsupported transfer");
+                // A new world starts at day zero. Keep counters until the first sunrise.
+                accounts.replaceAll((id,v)->new Rules.Account(v.cents(),0,v.placed(),v.hunted(),v.last(),v.lumber()));
+                plots=Rules.parcels(0,0,List.of());
+                save();
+                return;
+            }
             ConfigurationSection o=yaml.getConfigurationSection("owners");
             if(o!=null) for(String key:o.getKeys(false)) owners.put(key,UUID.fromString(o.getString(key)));
             if(yaml.getInt("schema")==1) {
@@ -115,6 +129,20 @@ final class Ledger {
         }
     }
     private void save() throws IOException {
+        long version=++revision;
+        var wallets=Map.copyOf(accounts);
+        var titles=Map.copyOf(jobs);
+        var deeds=Map.copyOf(owners);
+        var players=Map.copyOf(names);
+        var old=List.copyOf(retired);
+        SaveQueue.Write write=()->{
+            persist(wallets,titles,deeds,players,old);
+            saved=version;
+        };
+        if(queue==null)write.run();else queue.submit(path,write);
+    }
+    private void persist(Map<UUID,Rules.Account> accounts,Map<UUID,Job> jobs,Map<String,UUID> owners,
+                         Map<UUID,String> names,List<Rules.Plot> retired)throws IOException {
         YamlConfiguration yaml=new YamlConfiguration();
         yaml.set("schema",3); jobs.forEach((id,job)->yaml.set("jobs."+id,job.name())); yaml.set("origin.x",originX); yaml.set("origin.z",originZ);
         for(Rules.Plot p:plots) {

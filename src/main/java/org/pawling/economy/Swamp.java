@@ -38,6 +38,16 @@ final class Swamp implements Listener,PluginMessageListener {
     final ItemStack[] balls=new ItemStack[4];
     final Encounters fights;
     int tick;
+    Railway railway;
+    final Map<UUID,Integer> lastClick=new HashMap<>();
+    final LinkedHashMap<Body,Location> paths=new LinkedHashMap<>();
+    int pathPeak,pathCount,cycle;
+    long frameBytes;
+    // Reliable ordered channel. Unchanged bodies need no repeated name, move
+    // or health. Full frames every three seconds recover a restarted renderer.
+    private final Map<UUID,Map<Integer,String>> sent=new HashMap<>();
+    String metrics(){return "bodies="+bodies.size()+" paths="+pathCount+" peak/tick="+pathPeak+" queued="+paths.size()+" frame bytes="+frameBytes;}
+    static boolean due(int tick,int seed,int period){return Math.floorMod(tick-seed,period)==0;}
     static final class Body {
         final Pig mob;
         final FieldGuide s;
@@ -45,7 +55,9 @@ final class Swamp implements Listener,PluginMessageListener {
         LivingEntity enemy;
         int level,next,hits,immune,stun,aim,steer,lastInput,alert,attackAt=-100;
         Vector heading;
-        Location wander;
+        Location wander,previousGoal,lastPoint;
+        int phase,nextPath,nextHunt,stuck;
+        boolean near=true;
         Body(Pig mob,FieldGuide s,UUID owner,UUID tag){
             this.mob=mob;this.s=s;this.owner=owner;this.tag=tag;
         }
@@ -107,11 +119,12 @@ final class Swamp implements Listener,PluginMessageListener {
             out.remove(b.owner,b);
             rest.put(b.owner,max(tick+10,b.next));
         }
+        paths.remove(b);
         b.mob.eject();b.mob.remove();
     }
-    @EventHandler public void quit(PlayerQuitEvent e){recall(e.getPlayer());}
+    @EventHandler public void quit(PlayerQuitEvent e){sent.remove(e.getPlayer().getUniqueId());lastClick.remove(e.getPlayer().getUniqueId());recall(e.getPlayer());}
     @EventHandler public void died(PlayerDeathEvent e){recall(e.getPlayer());}
-    @EventHandler public void changed(PlayerChangedWorldEvent e){recall(e.getPlayer());}
+    @EventHandler public void changed(PlayerChangedWorldEvent e){sent.remove(e.getPlayer().getUniqueId());recall(e.getPlayer());}
     void recall(Player p){Body b=out.get(p.getUniqueId());if(b!=null)remove(b,true);}
     @EventHandler public void join(PlayerJoinEvent e){
         Player p=e.getPlayer();
@@ -157,6 +170,7 @@ final class Swamp implements Listener,PluginMessageListener {
     @EventHandler public void death(EntityDeathEvent e){
         Body b=bodies.remove(e.getEntity().getUniqueId());
         if(b==null)return;
+        paths.remove(b);
         if(!b.wild()){
             Pet pet=find(b);
             if(pet!=null)change(b.owner,pet,null);
@@ -181,28 +195,40 @@ final class Swamp implements Listener,PluginMessageListener {
         });
         Bukkit.getMobGoals().removeAllGoals(pig);
         Body b=new Body(pig,s,owner,pet==null?null:pet.tag());
+        b.phase=cycle++;
         b.level=pet==null?Growth.wild(Math.hypot(l.getX()-world.getSpawnLocation().getX(),l.getZ()-world.getSpawnLocation().getZ())):pet.level();
         bodies.put(pig.getUniqueId(),b);
         if(owner!=null){out.put(owner,b);b.next=rest.getOrDefault(owner,0);}
         return b;
+    }
+    boolean clear(Location l,FieldGuide s){
+        double r=.48*s.scale(),x=l.getX(),z=l.getZ(),y=l.getY();
+        if(!world.isChunkLoaded(Location.locToBlock(x-r)>>4,Location.locToBlock(z-r)>>4)
+            || !world.isChunkLoaded(Location.locToBlock(x+r)>>4,Location.locToBlock(z+r)>>4)
+            || !world.isChunkLoaded(Location.locToBlock(x-r)>>4,Location.locToBlock(z+r)>>4)
+            || !world.isChunkLoaded(Location.locToBlock(x+r)>>4,Location.locToBlock(z-r)>>4))return false;
+        return !world.hasCollisionsIn(new org.bukkit.util.BoundingBox(x-r,y+.01,z-r,x+r,y+1.05*s.scale(),z+r));
+    }
+    Location landing(Player p,FieldGuide s){
+        for(int r=1;r<=4;r++)for(int i=0;i<12;i++){
+            double angle=i*PI/6+toRadians(p.getYaw());
+            Location q=p.getLocation().add(-sin(angle)*r,0,cos(angle)*r);
+            if(!clear(q,s))continue;
+            if(s.aquatic() && !water(q) && !water(q.clone().add(0,-1,0)))continue;
+            if(!s.flying() && !s.aquatic() && !q.clone().add(0,-1,0).getBlock().getType().isSolid())continue;
+            return q;
+        }
+        return null;
     }
     void call(Player p,Pet pet){
         UUID id=p.getUniqueId();
         Body active=out.get(id);
         if(active!=null && active.tag.equals(pet.tag())){recall(p);return;}
         FieldGuide s=guide.get(pet.species());
-        Location spot=null;
-        for(int r=1;r<=4 && spot==null;r++)for(int i=0;i<12;i++){
-            double angle=i*PI/6+toRadians(p.getYaw());
-            Location q=p.getLocation().clone().add(-sin(angle)*r,0,cos(angle)*r);
-            if(!q.getBlock().isPassable() || !q.clone().add(0,1,0).getBlock().isPassable())continue;
-            if(s.aquatic() && !water(q) && !water(q.clone().add(0,-1,0)))continue;
-            if(!s.flying() && !s.aquatic() && !q.clone().add(0,-1,0).getBlock().getType().isSolid())continue;
-            spot=q;break;
-        }
+        Location spot=landing(p,s);
         if(spot==null){p.sendMessage(s.aquatic()?"Stand at the water's edge first.":"Find clear ground first.");return;}
         recall(p);create(s,spot,id,pet);
-        p.sendMessage("§a"+s.name()+" §f• Click to aim "+s.move()+(s.mount()?" • P to ride":""));
+        p.sendMessage("§a"+s.name()+" §f• Click to aim "+s.move()+(s.mount()?" • Right-click to ride":""));
     }
     static boolean water(Location l){return l.getBlock().getType()==Material.WATER;}
     void populate(Player p){
@@ -232,47 +258,90 @@ final class Swamp implements Listener,PluginMessageListener {
                 if(!chosen.flying() && liquid!=chosen.aquatic())continue;
                 if(!liquid && !floor.getType().isSolid() || Tag.LOGS.isTagged(floor.getType()))continue;
                 Location l=floor.getLocation().add(.5,chosen.flying()?3:liquid?.65:1,.5);
-                if(!l.getBlock().isPassable() || !l.clone().add(0,1,0).getBlock().isPassable() || !world.getNearbyEntities(l,1,1,1).isEmpty())continue;
+                if(!clear(l,chosen) || !world.getNearbyEntities(l,1,1,1).isEmpty())continue;
                 create(chosen,l,null,null);made++;
             }
             if(made>0)return;
         }
     }
     boolean allowed(int x,int z){
-        return world.isChunkLoaded(x>>4,z>>4) && !plugin.hub(new Location(world,x,64,z)) && ledger.plots.stream().noneMatch(q->q.contains(x,z));
+        return !Landscape.platform(x,z) && world.isChunkLoaded(x>>4,z>>4) && !plugin.hub(new Location(world,x,64,z)) && ledger.plots.stream().noneMatch(q->q.contains(x,z));
     }
     Block surface(int x,int z){return world.getHighestBlockAt(x,z,HeightMap.MOTION_BLOCKING_NO_LEAVES);}
     void step(){
         tick++;
-        // Spread searches over the second instead of doing 20 players on the same tick.
-        for(Player p:world.getPlayers())if(Math.floorMod(p.getEntityId(),60)==tick%60)populate(p);
+        List<Player> players=world.getPlayers();
+        for(Player p:players)if(due(tick,p.getEntityId(),60))populate(p);
         for(Body b:List.copyOf(bodies.values())){
             if(!bodies.containsKey(b.mob.getUniqueId()))continue;
             if(!b.mob.isValid()){remove(b,true);continue;}
-            if(tick%5==0)sync(b);
-            if(b.wild() && tick%100==0 && world.getPlayers().stream().noneMatch(p->p.getLocation().distanceSquared(b.pos())<6400)){
-                remove(b,false);continue;
+            boolean update=due(tick,b.phase,5);
+            if(!b.wild() && update)sync(b);
+            if(b.wild() && due(tick,b.phase,20)){
+                double distance=Double.MAX_VALUE;
+                Location l=b.pos();
+                for(Player p:players)distance=min(distance,p.getLocation().distanceSquared(l));
+                if(distance>=6400 && due(tick,b.phase,100)){remove(b,false);continue;}
+                b.near=distance<40*40;
             }
             if(b.ridden()){
                 ride(b);
-                if(b.enemy!=null && tick%5==0)fights.goal(b);
-            }
-            else if(tick%5==0)think(b);
+                if(b.enemy!=null && update)fights.goal(b);
+            }else if(update && (b.near || b.enemy!=null || b.s.flying() || b.s.aquatic() || due(tick,b.phase,15)))think(b);
         }
-        if(tick%6==0)for(Player p:world.getPlayers())frame(p);
+        // FIFO avoids starving later bodies. Replaces stale destinations in place.
+        int started=0;
+        long end=System.nanoTime()+1_800_000;
+        while(!paths.isEmpty() && started<7 && (started==0 || System.nanoTime()<end)){
+            var request=paths.pollFirstEntry();
+            Body b=request.getKey();
+            if(!b.mob.isValid() || b.ridden() || b.stun>tick)continue;
+            Location goal=request.getValue();
+            if(!world.isChunkLoaded(goal.getBlockX()>>4,goal.getBlockZ()>>4))continue;
+            started++;pathCount++;
+            b.previousGoal=goal;b.nextPath=tick+(b.near?15:45);
+            b.mob.getPathfinder().moveTo(goal,1.05);
+        }
+        pathPeak=max(pathPeak,started);
+        for(Player p:players)if(due(tick,p.getEntityId(),6))frame(p);
         if(tick%200==0)rest.values().removeIf(t->t<tick);
+    }
+    void cancelPath(Body b){
+        paths.remove(b);b.previousGoal=null;
+        if(b.mob.getPathfinder().hasPath())b.mob.getPathfinder().stopPathfinding();
+    }
+    void follow(Body b,Location goal,Location l,Player owner){
+        if(due(tick,b.phase,30)){
+            if(b.lastPoint!=null && b.lastPoint.distanceSquared(l)<.12 && l.distanceSquared(goal)>4)b.stuck++;
+            else b.stuck=0;
+            b.lastPoint=l;
+            if(b.stuck>=2){
+                cancelPath(b);b.stuck=0;b.wander=null;
+                if(owner!=null && l.distanceSquared(owner.getLocation())>36){
+                    Location safe=landing(owner,b.s);if(safe!=null)b.mob.teleport(safe);
+                }
+                return;
+            }
+        }
+        if(b.previousGoal==null || tick>=b.nextPath &&
+            (b.previousGoal.distanceSquared(goal)>1 || !b.mob.getPathfinder().hasPath()))paths.put(b,goal);
+        if(b.mob.isOnGround() && b.s.motion().equals("hop") && due(tick,b.phase,20))
+            b.mob.setVelocity(b.mob.getVelocity().setY(b.s.jump()/120.));
     }
     void think(Body b){
         Player owner=b.wild()?null:Bukkit.getPlayer(b.owner);
         if(!b.wild() && (owner==null || owner.isDead() || !world.equals(owner.getWorld()))){remove(b,true);return;}
-        if(b.stun>tick){b.mob.getPathfinder().stopPathfinding();return;}
+        if(b.stun>tick){cancelPath(b);return;}
         Location l=b.pos();
         if(owner!=null && l.distanceSquared(owner.getLocation())>24*24){
             if(b.s.aquatic() && !water(owner.getLocation()) && !water(owner.getLocation().clone().add(0,-.6,0))){
                 owner.sendActionBar(Component.text(b.s.name()+" returned to your party • call again near water"));
                 remove(b,true);return;
             }
-            b.mob.teleport(owner.getLocation());return;
+            cancelPath(b);
+            Location safe=landing(owner,b.s);
+            if(safe==null || !b.mob.teleport(safe)){remove(b,true);owner.sendMessage("Companion recalled • no safe landing");}
+            return;
         }
         Location goal=fights.goal(b);
         if(goal==null && owner!=null && owner.getLocation().distanceSquared(l)>6)goal=owner.getLocation();
@@ -282,7 +351,7 @@ final class Swamp implements Listener,PluginMessageListener {
             remove(b,true);return;
         }
         if(goal==null && owner==null && b.enemy==null){
-            if(b.wander==null || l.distanceSquared(b.wander)<3 || tick%100==0){
+            if(b.wander==null || l.distanceSquared(b.wander)<3 || due(tick,b.phase,100)){
                 int x=l.getBlockX()+random.nextInt(15)-7,z=l.getBlockZ()+random.nextInt(15)-7;
                 if(allowed(x,z) && FieldGuide.habitat(x,z)==b.s.home()){
                     Block base=surface(x,z);
@@ -302,10 +371,8 @@ final class Swamp implements Listener,PluginMessageListener {
             if(b.s.aquatic() && !wetAhead(l,new Vector()))y=-.35;
             if(b.s.flying() && !l.clone().add(v).add(0,.2,0).getBlock().isPassable())y=.32;
             face(b,v);b.mob.setVelocity(v.setY(y));
-        }else if(goal!=null){
-            if(tick%15==0)b.mob.getPathfinder().moveTo(goal,1.05);
-            if(b.mob.isOnGround() && b.s.motion().equals("hop") && tick%20==0)b.mob.setVelocity(b.mob.getVelocity().setY(b.s.jump()/120.));
-        }else b.mob.getPathfinder().stopPathfinding();
+        }else if(goal!=null)follow(b,goal,l,owner);
+        else cancelPath(b);
     }
     void face(Body b,Vector v){
         if(v.lengthSquared()>.001)b.mob.setRotation((float)toDegrees(atan2(-v.getX(),v.getZ())),0);
@@ -317,7 +384,7 @@ final class Swamp implements Listener,PluginMessageListener {
     double buoyancy(Location l){return water(l.clone().add(0,.32,0))?.16:water(l)?.06:-.04;}
     void ride(Body b){
         if(b.wild() || !(b.mob.getPassengers().getFirst() instanceof Player p) || !p.getUniqueId().equals(b.owner)){b.mob.eject();return;}
-        int mask=tick-b.lastInput<9 && b.stun<=tick?b.steer:0;
+        int mask=tick-b.lastInput<min(16,9+p.getPing()/50) && b.stun<=tick?b.steer:0;
         Vector f=b.heading==null?p.getLocation().getDirection().setY(0):b.heading.clone();
         if(f.lengthSquared()<.001)f=new Vector(0,0,1);
         f.normalize();
@@ -340,24 +407,43 @@ final class Swamp implements Listener,PluginMessageListener {
         Body mine=out.get(p.getUniqueId());
         Location l=p.getLocation();
         Body focus=journal.sight(p);
+        var previous=sent.get(p.getUniqueId());
+        boolean delta=previous!=null && !due(tick,p.getEntityId(),60);
+        Map<Integer,String> current=new HashMap<>();
         StringBuilder buf=new StringBuilder(plugin.hub(l)?"Town":FieldGuide.habitat(l.getBlockX(),l.getBlockZ()).title)
             .append('|').append(mine==null?-1:mine.mob.getEntityId()).append('|').append(mine!=null && mine.aim>tick?1:0)
             .append('|').append(mine!=null && mine.ridden()?1:0).append('|').append(book.count(p.getUniqueId()))
             .append('|').append(focus==null?-1:focus.mob.getEntityId()).append('|').append(journal.seconds(p));
+        if(delta)buf.append("|d");
         for(Body b:bodies.values()){
-            if(l.distanceSquared(b.pos())>64*64)continue;
-            if(tick%30==0 && l.distanceSquared(b.pos())<16*16 && !journal.seen(p,b.s.id()) && p.hasLineOfSight(b.mob)){
+            double distance=l.distanceSquared(b.pos());
+            if(distance>64*64)continue;
+            if(due(tick,p.getEntityId(),30) && distance<16*16 && !journal.seen(p,b.s.id()) && p.hasLineOfSight(b.mob)){
                 Vector dir=b.mob.getEyeLocation().toVector().subtract(p.getEyeLocation().toVector());
                 if(dir.lengthSquared()>.01 && dir.normalize().dot(l.getDirection())>.77)journal.observe(p,b.s.id(),false);
             }
-            buf.append('\n').append(b.mob.getEntityId()).append('|').append(b.s.id()).append('|').append((int)ceil(b.mob.getHealth()))
-                .append('|').append(b.wild()?1:0).append('|').append(tick-b.attackAt<10?1:0).append('|').append(max(0,b.next-tick)).append('|').append(b.level)
-                .append('|').append(fights.move(b));
+            int id=b.mob.getEntityId();
+            String row=b.s.id()+"|"+(int)ceil(b.mob.getHealth())+"|"+(b.wild()?1:0)+"|"+(tick-b.attackAt<10?1:0)
+                +"|"+max(0,b.next-tick)+"|"+b.level+"|"+fights.move(b);
+            current.put(id,row);
+            if(!delta || !row.equals(previous.get(id)))buf.append('\n').append(id).append('|').append(row);
         }
-        p.sendPluginMessage(plugin,CHANNEL,buf.toString().getBytes(StandardCharsets.UTF_8));
+        if(delta)for(int id:previous.keySet())if(!current.containsKey(id))buf.append("\n-").append(id);
+        sent.put(p.getUniqueId(),current);
+        byte[] bytes=buf.toString().getBytes(StandardCharsets.UTF_8);
+        frameBytes+=bytes.length;
+        p.sendPluginMessage(plugin,CHANNEL,bytes);
     }
     @Override public void onPluginMessageReceived(String channel,Player p,byte[] data){
         if(!CHANNEL.equals(channel) || !plugin.active(p) || p.isDead() || data.length<1 || data.length>37)return;
+        if(data[0]==11 && data.length==1 && railway!=null){railway.finish(p,true);return;}
+        if(data.length==5 && (data[0]==2 || data[0]==12 || data[0]==13)){
+            if(p.getOpenInventory().getType()!=org.bukkit.event.inventory.InventoryType.CRAFTING
+                || tick<=lastClick.getOrDefault(p.getUniqueId(),-1))return;
+            lastClick.put(p.getUniqueId(),tick);
+            fights.click(p,data[0],java.nio.ByteBuffer.wrap(data,1,4).getInt());
+            return;
+        }
         if(data[0]>=6 && data[0]<=10){
             if(p.getOpenInventory().getType()==org.bukkit.event.inventory.InventoryType.CRAFTING)journal.command(p,data);
             return;

@@ -27,7 +27,7 @@ final class Encounters implements Listener {
         if(b==null)return;
         e.setCancelled(true);
         if(e.getHand()!=EquipmentSlot.HAND)return;
-        if(p.getUniqueId().equals(b.owner))arm(p,b);
+        if(p.getUniqueId().equals(b.owner)){if(b.s.mount())game.menus.mount(p,b);else arm(p,b);}
         else if(b.wild())p.sendActionBar(Component.text(b.s.name()+" • Lv "+b.level+" • "+b.s.rarity()+" • "+(int)ceil(b.mob.getHealth())+"/"+b.s.hp()+" HP"));
     }
     @EventHandler(priority=EventPriority.LOWEST) public void hurt(EntityDamageEvent e){
@@ -66,6 +66,38 @@ final class Encounters implements Listener {
         }
         return true;
     }
+    // A model hit is only a hint. Check the current server eye ray against
+    // the scaled body with bounded motion tolerance and a separate wall test.
+    void click(Player p,int action,int id){
+        Body b=null;
+        for(Body candidate:game.bodies.values())if(candidate.mob.getEntityId()==id){b=candidate;break;}
+        Body mine=game.out.get(p.getUniqueId());
+        if(action==2 && (mine==null || mine.aim<=game.tick))return;
+        Location eye=p.getEyeLocation();
+        double reach=action==2?24:p.getAttribute(org.bukkit.attribute.Attribute.ENTITY_INTERACTION_RANGE).getValue();
+        if(b==null || !b.mob.isValid() || b.mob.isDead() || !b.mob.getWorld().equals(p.getWorld()))return;
+        double tolerance=min(.45,max(0,p.getPing())*.0015);
+        double margin=.35*b.s.scale()+tolerance;
+        var box=b.mob.getBoundingBox().expand(margin,.52*b.s.scale()+tolerance,margin);
+        var hit=box.rayTrace(eye.toVector(),eye.getDirection(),reach);
+        if(!box.contains(eye.toVector()) && hit==null || !p.hasLineOfSight(b.mob)
+            || eye.distanceSquared(b.mob.getEyeLocation())>pow(reach+b.s.scale()+tolerance,2)
+            || hit!=null && game.world.rayTraceBlocks(eye,eye.getDirection(),hit.getHitPosition().distance(eye.toVector()),FluidCollisionMode.NEVER,true)!=null){
+            p.sendActionBar(Component.text("Blocked or out of reach"));return;
+        }
+        game.journal.observe(p,b.s.id(),false);
+        if(action==2){
+            if(!valid(mine,b.mob)){p.sendActionBar(Component.text("Protected target • try a wild creature"));return;}
+            mine.aim=0;alert(mine,b.mob);
+            p.sendActionBar(Component.text(move(mine)+" → "+b.s.name()+" • closing in"));
+        }else if(b==mine){
+            if(action==13 && b.s.mount())game.menus.mount(p,b);else arm(p,b);
+        }else if(action==12){
+            double before=b.mob.getHealth();
+            p.attack(b.mob);
+            p.sendActionBar(Component.text(b.s.name()+(b.mob.getHealth()<before?" • Hit!":" • Blocked or recovering")));
+        }
+    }
     void target(Player p,Body b){
         b.aim=0;
         var hit=game.world.rayTrace(p.getEyeLocation(),p.getEyeLocation().getDirection(),24,FluidCollisionMode.NEVER,true,.3,
@@ -82,7 +114,8 @@ final class Encounters implements Listener {
             || b.enemy.getLocation().distanceSquared(b.pos())>32*32)b.enemy=null;
         // Flight from a threat is allowed even where retaliation is prohibited.
         if(b.enemy!=null && !valid(b,b.enemy) && !(b.wild() && b.s.mood().equals("shy")))b.enemy=null;
-        if(b.wild() && b.enemy==null && b.s.mood().equals("hunt") && game.tick%20==0 && !town(b.pos())){
+        if(b.wild() && b.enemy==null && b.s.mood().equals("hunt") && game.tick>=b.nextHunt && !town(b.pos())){
+            b.nextHunt=game.tick+20;
             b.enemy=b.mob.getNearbyEntities(11,6,11).stream().filter(e->e instanceof Player || body(e)!=null && body(e).s!=b.s)
                 .map(e->(LivingEntity)e).filter(e->valid(b,e) && b.mob.hasLineOfSight(e))
                 .min(Comparator.comparingDouble(e->b.pos().distanceSquared(e.getLocation()))).orElse(null);
@@ -94,7 +127,7 @@ final class Encounters implements Listener {
             if(escape.lengthSquared()>.001)return b.pos().add(escape.normalize().multiply(6));
             return null;
         }
-        int range=move(b).matches(".*(Blast|Spray|Hurl|Pulse|Cannon|Shuriken|Sunbeam|Charm|Flash|Flare|Spore|Surge|Energy).*")?14:4;
+        int range=range(move(b));
         if(b.pos().distanceSquared(victim.getLocation())<=range*range && b.mob.hasLineOfSight(victim)){
             if(game.tick>=b.next){
                 strike(b,victim);
@@ -102,11 +135,19 @@ final class Encounters implements Listener {
             }
             return null;
         }
-        if(game.tick+5>b.alert && !b.wild()){
+        if(game.tick+5>=b.alert && !b.wild()){
             Player p=Bukkit.getPlayer(b.owner);
             if(p!=null)p.sendActionBar(Component.text("Target out of reach"));
         }
         return victim.getLocation();
+    }
+    static int range(String move){
+        return switch(move){
+            case "Energy Peck","Tide Pulse","Water Shuriken","Flood Surge","Stone Surge","Strawberry Spray",
+                 "Bone Hurl","Berry Blast","Energy Spore","Root Energy","Poison Cannon","Sunbeam","Golden Flare",
+                 "Shield Spore","Golden Pulse","Electric Flash","Fire Blast","Skimmer Surge","Healing Charm"->14;
+            default->4;
+        };
     }
     String move(Body b){return b.hits%3==2?b.s.charged():b.s.move();}
     static void status(LivingEntity e,PotionEffectType type,int ticks,int level){
@@ -142,7 +183,7 @@ final class Encounters implements Listener {
         if(damage>0){
             // Attribute commanded damage to its trainer so hunting limits and land protections still apply.
             target.damage(damage,owner==null?b.mob:owner);
-            if(target.getHealth()>=hp)return;
+            if(target.getHealth()>=hp){if(owner!=null)owner.sendActionBar(Component.text(name+" • blocked or recovering"));return;}
             if(other!=null && other.wild() && owner!=null)alert(other,b.mob);
         }
         if(owner!=null && (other!=null || target instanceof Monster || target instanceof Player))

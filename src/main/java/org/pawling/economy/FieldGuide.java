@@ -55,6 +55,9 @@ record FieldGuide(String id,String name,int hp,int power,String fraction,String 
     }
     static double ripple(int x,int z){return sin(x*.061+cos(z*.032))+cos(z*.057+sin(x*.039));}
     static Habitat habitat(int x,int z){
+        if(Landscape.ridgeBelt(x,z) && Landscape.ridge(x,z)>3)return Habitat.RIDGE;
+        if(z< -98 && z>=-198 && abs(x)<65 && Landscape.lake(x,z)<1.08)return Habitat.POND;
+        if(z>=-198 && z<=44 && abs(x)<76)return Habitat.MEADOW;
         double river=channel(x,z),r=ripple(x,z);
         if(river<6)return Habitat.BROOK;
         if(river<15)return Habitat.FLOOD;

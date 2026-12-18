@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.nio.file.*;
 
 /** An owner has one file, regardless of how many property doors point to it.
- * All mutations replace the old file before publishing the new immutable list. */
+ * Only immutable copies cross the writer boundary. */
 final class CollectionBook {
     record Pet(UUID tag,String species,double hp,boolean stored,int xp){
         Pet(UUID tag,String species,double hp,boolean stored){this(tag,species,hp,stored,0);}
@@ -14,6 +14,7 @@ final class CollectionBook {
         Pet heal(double newHP){return new Pet(tag,species,newHP,stored,xp);}
         Pet transfer(){return new Pet(tag,species,hp,!stored,xp);}
     }
+    SaveQueue queue;
     private final Path dir;
     private final Map<String,FieldGuide> guide;
     private final Map<UUID,List<Pet>> byPlayer=new HashMap<>();
@@ -61,11 +62,16 @@ final class CollectionBook {
     }
     private void write(UUID who,List<Pet> list)throws IOException{
         validate(list);
+        var snapshot=List.copyOf(list);
+        if(queue==null)persist(who,snapshot);else queue.submit(dir.resolve(who+".party"),()->persist(who,snapshot));
+        byPlayer.put(who,snapshot);
+    }
+    private void persist(UUID who,List<Pet> list)throws IOException{
         Path tmp=Files.createTempFile(dir,"party-", ".tmp");
         try{
             Files.write(tmp,list.stream().map(p->p.tag+","+p.species+","+p.hp+","+p.stored+","+p.xp).toList());
             Files.move(tmp,dir.resolve(who+".party"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
-            byPlayer.put(who,List.copyOf(list));
+
         }finally{Files.deleteIfExists(tmp);}
     }
 }

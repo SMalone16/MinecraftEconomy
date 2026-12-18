@@ -25,6 +25,10 @@ import java.util.*;
 public final class EconomyPlugin extends JavaPlugin implements Listener {
     private World world;
     private Ledger ledger;
+    private SaveQueue saves;
+    private Railway railway;
+    private long jobClicks,lastJobMillis;
+    private final Map<UUID,long[]> receipts=new HashMap<>();
     private List<Rules.Plot> plots;
     private long start,landRate,firstFine,increment,breakFine;
     private int free,animalLimit,lumberLimit;
@@ -105,12 +109,30 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             frontier.start();
             stage="Great Swamp";
             swamp=new Swamp(this,world,ledger);
+            saves=new SaveQueue(getLogger());
+            ledger.queue=swamp.book.queue=saves;
             swamp.start();
+            if(town.valley())railway=new Railway(this,world,swamp);
+            Bukkit.getScheduler().runTaskTimer(this,()->{
+                if(!saves.healthy() && ready){
+                    ready=false;
+                    getLogger().severe("Saving failed. Closing player access to protect progress. Check disk space and logs.");
+                    for(Player p:world.getPlayers())p.kick(Component.text("Save error. Please tell the teacher."));
+                }
+                receipts.entrySet().removeIf(entry->{
+                    long[] receipt=entry.getValue();
+                    if(ledger.saved<receipt[0])return false;
+                    lastJobMillis=(System.nanoTime()-receipt[1])/1_000_000;
+                    Player p=Bukkit.getPlayer(entry.getKey());
+                    if(p!=null)note(p,"✓ Job saved • "+(job(p)==null?"No job":job(p).name()));
+                    return true;
+                });
+            },1L,1L);
             stage="HUD scheduler";
             Bukkit.getScheduler().runTaskTimer(this,()->{
                 if(!ready) return;
-                for(Player player:Bukkit.getOnlinePlayers()) { adaptDistance(player); if(inWorld(player.getWorld())){hud(player);town.showMaps(player);}else town.forget(player); }
-            },20L,20L);
+                for(Player player:Bukkit.getOnlinePlayers()) { if(Math.floorMod(player.getEntityId(),20)!=Math.floorMod(Bukkit.getCurrentTick(),20))continue; if(inWorld(player.getWorld())){hud(player);town.showMaps(player);}else town.forget(player); }
+            },20L,1L);
             Bukkit.getScheduler().runTaskTimer(this,this::boostTrees,20L,20L);
             Bukkit.getScheduler().runTaskTimer(this,()->{if(ready && !world.getPlayers().isEmpty())town.ensureGolems();},200L,200L);
             ready=true;
@@ -119,7 +141,10 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             getLogger().log(java.util.logging.Level.SEVERE,"Economy initialization failed during "+stage+"; logins locked to protect game state",ex);
         }
     }
-    @Override public void onDisable(){ready=false;if(swamp!=null)swamp.stop();for(Player p:Bukkit.getOnlinePlayers())restoreDistance(p);if(frontier!=null)frontier.stop();}
+    @Override public void onDisable(){ready=false;
+        try{if(railway!=null)railway.stop();if(swamp!=null)swamp.stop();if(frontier!=null)frontier.stop();if(town!=null)town.flush();}
+        finally{if(saves!=null)saves.close();}
+    }
     private long positive(String key) {
         long n=getConfig().getLong(key,-1);
         if(n<1 || n>1_000_000_000L) throw new IllegalArgumentException("Invalid "+key);
@@ -145,7 +170,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     }
     private boolean safeZone(Location l){return inWorld(l.getWorld()) && Rules.settlement(l.getBlockX(),l.getBlockZ());}
     boolean hub(Location l) {
-        return Math.abs((long)l.getBlockX()-ledger.originX)<=town.radius() && Math.abs((long)l.getBlockZ()-ledger.originZ)<=town.radius();
+        return town.commons(l.getBlockX(),l.getBlockZ());
     }
     private Rules.Plot plotAt(Location l) {
         for(Rules.Plot p:plots) if(p.contains(l.getBlockX(),l.getBlockZ())) return p;
@@ -180,12 +205,13 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         String oldName=ledger.names.put(p.getUniqueId(),p.getName());
         if((first || !p.getName().equals(oldName)) && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
         if(first)p.teleport(town.arrival());
+        if(town.valley())p.sendMessage("§bMain Street §f• Shops west • Tracks east • Click to ride • Space to exit");
         hud(p);
         p.showTitle(Title.title(Component.text("Settlement",NamedTextColor.GOLD),
             Component.text(job(p)==null?"/jobs to start • /assets for deeds":"/assets for your wallet and deeds")));
         p.sendMessage("§6/assets §fWallet, property and directions   §6/jobs §fJoin free • Leave or switch for $5");
     }
-    @EventHandler public void quit(PlayerQuitEvent e) { if(town!=null)town.forget(e.getPlayer()); restoreDistance(e.getPlayer()); routes.remove(e.getPlayer().getUniqueId()); displayed.remove(e.getPlayer().getUniqueId()); boards.remove(e.getPlayer().getUniqueId()); }
+    @EventHandler public void quit(PlayerQuitEvent e) { if(town!=null)town.forget(e.getPlayer()); routes.remove(e.getPlayer().getUniqueId()); displayed.remove(e.getPlayer().getUniqueId()); boards.remove(e.getPlayer().getUniqueId()); }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void breakBlock(BlockBreakEvent e) {
         Player p=e.getPlayer(); if(!inWorld(e.getBlock().getWorld())) return;
@@ -360,6 +386,10 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(b==null || !inWorld(b.getWorld())) return;
         if(!active(p)) { e.setCancelled(true); return; }
         Location l=b.getLocation();
+        if(railway!=null && e.getHand()==EquipmentSlot.HAND &&
+            (e.getAction()==Action.RIGHT_CLICK_BLOCK || e.getAction()==Action.LEFT_CLICK_BLOCK) && railway.board(p,b)){
+            e.setCancelled(true);return;
+        }
         if(e.getAction()==Action.RIGHT_CLICK_BLOCK && e.getHand()==EquipmentSlot.HAND){
             String counter=town.counter(b);
             if(counter!=null){e.setCancelled(true);openVendor(p,counter);return;}
@@ -461,26 +491,6 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             default->{if(kind.startsWith("job:"))openGuild(p,Job.valueOf(kind.substring(4)));}
         }
     }
-    private final Map<UUID,Integer> originalDistance=new HashMap<>(), recovery=new HashMap<>();
-    private void restoreDistance(Player p){
-        UUID id=p.getUniqueId();
-        Integer old=originalDistance.remove(id);
-        recovery.remove(id);
-        if(old!=null && p.getSendViewDistance()==3)p.setSendViewDistance(old);
-    }
-    private void adaptDistance(Player p){
-        UUID id=p.getUniqueId();
-        if(!active(p)){restoreDistance(p);return;}
-        if(p.getPing()>500 && !originalDistance.containsKey(id) && p.getSendViewDistance()>3){
-            originalDistance.put(id,p.getSendViewDistance());
-            p.setSendViewDistance(3);
-            note(p,"High ping • Reduced chunk traffic");
-        }
-        if(!originalDistance.containsKey(id))return;
-        if(p.getPing()<=0 || p.getPing()>400)recovery.remove(id);
-        else if(recovery.merge(id,1,Integer::sum)>=10)restoreDistance(p);
-    }
-
     private final Set<UUID> searching=new HashSet<>();
     private void mine(Player p){
         UUID id=p.getUniqueId();
@@ -533,7 +543,8 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         add(m,5,"cancel",item(Material.ARROW,"Keep my job",List.of()));
         p.openInventory(m.inventory);
     }
-    private void changeJob(Player p,Job next){
+    private void changeJob(Player p,Job next,Menu clicked){
+        long began=System.nanoTime();
         Ledger.JobResult result;
         boolean paid=job(p)!=null;
         try{result=ledger.changeJob(p.getUniqueId(),next,day());}
@@ -542,17 +553,23 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             getLogger().warning(ex.toString()); return;
         }
         if(result==Ledger.JobResult.SHORT){
-            p.closeInventory();p.sendMessage("You need $5.00 to leave your job. No charge was made.");return;
+            p.sendMessage("You need $5.00 to leave your job. No charge was made.");return;
         }
         if(result!=Ledger.JobResult.CHANGED)return;
         hud(p);
         p.sendMessage((next==null?"You left your job.":"You joined "+next+".")+(paid?" Paid $5.00.":" Joined free."));
-        if(next==null)jobs(p);else if(hub(p.getLocation()))openGuild(p,next);else p.closeInventory();
+        jobClicks++;
+        receipts.put(p.getUniqueId(),new long[]{ledger.revision,began});
+        Bukkit.getScheduler().runTask(this,()->{
+            if(!p.isOnline() || !active(p) || p.getOpenInventory().getTopInventory().getHolder()!=clicked)return;
+            if(next==null)jobs(p);else if(hub(p.getLocation()))openGuild(p,next);else p.closeInventory();
+        });
     }
     private void openGuild(Player p,Job j){
         Menu m=menu(MenuType.GUILD,9,j.hall);m.guild=j;
         if(!hasJob(p,j)){
-            add(m,4,"join",item(Material.EMERALD,"§aBecome "+j.name(),List.of(job(p)==null?"Free first job":"Leave "+job(p)+" • Pay $5.00",job(p)==null?"Click to confirm":"Confirm switch for $5.00")));
+            m.expected=job(p);
+            for(int slot=2;slot<=6;slot++)add(m,slot,"join",item(Material.EMERALD,"§aBecome "+j.name(),List.of(job(p)==null?"Free first job":"Leave "+job(p)+" • Pay $5.00",job(p)==null?"Click to confirm":"Confirm switch for $5.00")));
             add(m,8,"back",item(Material.ARROW,"Choose another job",List.of()));
         }
         else {
@@ -647,7 +664,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
     }
     private enum MenuType { FROST,LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS,ASSETS,QUIT }
     private static final class Menu implements InventoryHolder {
-        final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild; Rules.Plot localPlot;
+        final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild,expected; boolean accepted; Rules.Plot localPlot;
         Menu(MenuType type) { this.type=type; }
         @Override public Inventory getInventory() { return inventory; }
     }
@@ -745,6 +762,15 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(e.getRawSlot()<0 || e.getRawSlot()>=m.inventory.getSize()) return;
         if(!(e.getClick()==ClickType.LEFT || e.getClick()==ClickType.RIGHT || e.getClick()==ClickType.SHIFT_LEFT || e.getClick()==ClickType.SHIFT_RIGHT)) return;
         Object choice=m.choices.get(e.getRawSlot()); if(choice==null) return;
+        // Accept a validated intent now. Only defer inventory operations.
+        if(m.type==MenuType.GUILD && "join".equals(choice) || m.type==MenuType.QUIT && "confirm".equals(choice)){
+            if(m.accepted)return;
+            boolean join=m.type==MenuType.GUILD;
+            if(job(p)!=(join?m.expected:m.guild)){note(p,"Job changed. Reopen /jobs.");return;}
+            m.accepted=true;
+            changeJob(p,join?m.guild:null,m);
+            return;
+        }
         // Bukkit requires view changes to occur on the next tick.
         Bukkit.getScheduler().runTask(this,()->{
             if(!p.isOnline() || !active(p) || !allowedMenu(p,m) || p.getOpenInventory().getTopInventory().getHolder()!=m) return;
@@ -774,8 +800,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                     else if("jobs".equals(choice))jobs(p);
                 }
                 case QUIT -> {
-                    if("confirm".equals(choice) && hasJob(p,m.guild))changeJob(p,null);
-                    else jobs(p);
+                    jobs(p);
                 }
                 case JOBS -> {
                     if("quit".equals(choice))confirmQuit(p);
@@ -785,8 +810,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 case GUILD -> {
                     if("back".equals(choice)){jobs(p);return;}
                     if("quit".equals(choice)){confirmQuit(p);return;}
-                    if("join".equals(choice))changeJob(p,m.guild);
-                    else if(hasJob(p,m.guild) && hub(p.getLocation())){
+                    if(hasJob(p,m.guild) && hub(p.getLocation())){
                         if("buy".equals(choice))openPacks(p,0,m.guild);
                         if("sell".equals(choice))openMarket(p,0,m.guild);
                     }
@@ -866,6 +890,12 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         }
         if(!(sender instanceof ConsoleCommandSender)) { sender.sendMessage("Teacher console only."); return true; }
         if(!ready) { sender.sendMessage("Economy initialization failed; see logs."); return true; }
+        if(args.length==1 && args[0].equalsIgnoreCase("perf")){
+            sender.sendMessage(String.format(Locale.ROOT,"TPS %.1f MSPT %.1f max ping %d ms • loaded chunks %d • %s • jobs %d last save %d ms • %s",
+                Bukkit.getTPS()[0],Bukkit.getAverageTickTime(),world.getPlayers().stream().mapToInt(Player::getPing).max().orElse(0),
+                world.getLoadedChunks().length,swamp.metrics()+" "+town.surveyStatus(),jobClicks,lastJobMillis,saves.status()));
+            return true;
+        }
         if(args.length==1 && args[0].equalsIgnoreCase("setup")) {
             town.setup();
             return true;

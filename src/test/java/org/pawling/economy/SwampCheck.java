@@ -33,8 +33,8 @@ public final class SwampCheck {
             require(s.weight()>0 && s.scale()>.3 && s.group()>=1,"form "+s.id());
             for(int i=1;i<=4;i++){
                 double full=s.chance(i,s.hp());
-                if(s.tier()==0)require(full==i*.25,"common "+s.id());
-                else require(full<i*.25,"rarity penalty");
+                if(s.tier()==0)require(full==FieldGuide.commonPercent(i)/100.0,"common "+s.id());
+                else require(full<FieldGuide.commonPercent(i)/100.0,"rarity penalty");
                 require(s.chance(i,0)==0 && s.chance(i,1)>=full && s.chance(i,1)<=1,"catch range");
                 require(s.chance(i,s.hp()/2.)>full || full==1,"weaken");
             }

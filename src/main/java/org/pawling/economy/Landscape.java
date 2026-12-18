@@ -13,19 +13,24 @@ final class Landscape {
     }
     static double ridge(int x,int z){
         double north=clamp((-z-75)/60.,0.,1.);
-        double crest=56+6*sin(z*.043)+3*sin(z*.11)+north*10;
-        double flank=1-abs(abs(x)-crest)/(24-6*north);
-        double head=1-abs(z+211+6*cos(x*.076))/26.;
-        double mass=clamp(max(flank,head*clamp((100-abs(x))/25.,0.,1.)),0.,1.);
-        return mass*(33+(x<0?12:0)+16*north+5*cos(x*.043+z*.12)+3*sin(z*.33+x*.16));
+        // A broader, lower slope with a level approach from Main Street.
+        double crest=80+4*sin(z*.035)+north*8;
+        double flank=1-abs(abs(x)-crest)/36.;
+        double head=1-abs(z+221+4*cos(x*.045))/36.;
+        double mass=clamp(max(flank,head*clamp((120-abs(x))/40.,0.,1.)),0.,1.);
+        double taper=clamp(min(z+263,258-z)/36.,0.,1.);
+        return mass*taper*(24+(x<0?4:0)+5*north+2*cos(x*.036+z*.06));
     }
-    static boolean ridgeBelt(int x,int z){return abs((long)x)<100 && z>=-244 && z<=240;}
+    static boolean ridgeBelt(int x,int z){return abs((long)x)<130 && z>=-263 && z<=258;}
     static int shape(int x,int z,int natural){
         if(town(x,z) || field(x,z) || platform(x,z))return FLOOR;
         double rise=ridgeBelt(x,z)?ridge(x,z):0;
         if(z< -98 && z>=-198 && abs(x)<65 && lake(x,z)<1.15)
             natural=(int)floor(56+9*pow(lake(x,z),2));
         else if(z>=-198 && z<=44 && abs(x)<76)natural=FLOOR;
+        // Blend low riverbeds back down outside the foothills.
+        int edge=max(abs(x)-120,abs(z)-42);
+        natural=max(natural,FLOOR-max(0,edge));
         if(rise>0)natural=max(natural,FLOOR+(int)round(rise));
         return natural;
     }

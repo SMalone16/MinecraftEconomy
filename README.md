@@ -1,4 +1,4 @@
-# Settlement 0.9.1 • Valley and Great Swamp
+# Settlement 0.10.0 • Valley and Great Swamp
 
 **Press P** for your party. Start by crafting one redstone dust with a copper ingot. [Find the 60 forms, ball odds, controls and combat rules](GREAT-SWAMP.md).
 
@@ -8,6 +8,12 @@ Choose Economy (14) in a **fresh TigerCraft session** with the matching client. 
 **TigerCraft • Paper 1.21.11 • Java 21**
 
 Start with **/assets**. Your wallet, last transaction, profession, daily allowances and property deeds are all there. Use **/jobs** to compare jobs. Your first job is free.
+
+## South end of Main Street
+
+Use `/spawn` inside the settlement to face the General Store at Z 36. The yellow awning next door at Z 27 marks Valley Diner. Pick a meal to buy one serving. Hold a tool or weapon to see remaining durability on the sidebar.
+
+Sales update the wallet and remove sold-out buttons in place. Clicks in the same tick settle together. Wait for the sale confirmation before closing the menu.
 
 ## Find your land
 

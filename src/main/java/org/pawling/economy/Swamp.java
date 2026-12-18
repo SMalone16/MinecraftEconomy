@@ -79,7 +79,7 @@ final class Swamp implements Listener,PluginMessageListener {
         String[] names={"Copper","Iron","Gold","Diamond"};
         Material[] materials={Material.COPPER_INGOT,Material.IRON_INGOT,Material.GOLD_INGOT,Material.DIAMOND};
         for(int i=0;i<4;i++){
-            ItemStack item=plugin.item(Material.SNOWBALL,"§b"+names[i]+" Ball",List.of("§fThrow at a wild creature",(25*(i+1))+"% • full-health common","Weaken it first for better odds."));
+            ItemStack item=plugin.item(Material.SNOWBALL,"§b"+names[i]+" Ball",List.of("§fThrow at a wild creature",FieldGuide.commonPercent(i+1)+"% • full-health common","Weaken it first for better odds."));
             int tier=i+1;
             item.editMeta(m->m.getPersistentDataContainer().set(ball,PersistentDataType.INTEGER,tier));
             balls[i]=item;
@@ -201,19 +201,53 @@ final class Swamp implements Listener,PluginMessageListener {
         if(owner!=null){out.put(owner,b);b.next=rest.getOrDefault(owner,0);}
         return b;
     }
+    private boolean loaded(org.bukkit.util.BoundingBox box){
+        if(box.getMinY()<world.getMinHeight() || box.getMaxY()>world.getMaxHeight())return false;
+        int x1=Location.locToBlock(box.getMinX())>>4,x2=Location.locToBlock(box.getMaxX())>>4;
+        int z1=Location.locToBlock(box.getMinZ())>>4,z2=Location.locToBlock(box.getMaxZ())>>4;
+        for(int x=x1;x<=x2;x++)for(int z=z1;z<=z2;z++)if(!world.isChunkLoaded(x,z))return false;
+        return true;
+    }
+    boolean roomToRide(Body b){
+        Location l=b.pos();
+        var box=CreatureSpace.bounds(l.getX(),l.getY(),l.getZ(),b.s.scale(),true);
+        return loaded(box) && !b.mob.wouldCollideUsing(box);
+    }
     boolean clear(Location l,FieldGuide s){
-        double r=.48*s.scale(),x=l.getX(),z=l.getZ(),y=l.getY();
-        if(!world.isChunkLoaded(Location.locToBlock(x-r)>>4,Location.locToBlock(z-r)>>4)
-            || !world.isChunkLoaded(Location.locToBlock(x+r)>>4,Location.locToBlock(z+r)>>4)
-            || !world.isChunkLoaded(Location.locToBlock(x-r)>>4,Location.locToBlock(z+r)>>4)
-            || !world.isChunkLoaded(Location.locToBlock(x+r)>>4,Location.locToBlock(z-r)>>4))return false;
-        return !world.hasCollisionsIn(new org.bukkit.util.BoundingBox(x-r,y+.01,z-r,x+r,y+1.05*s.scale(),z+r));
+        var box=CreatureSpace.bounds(l.getX(),l.getY(),l.getZ(),s.scale(),false);
+        return loaded(box) && !world.hasCollisionsIn(box);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void movement(io.papermc.paper.event.entity.EntityMoveEvent e){
+        Body b=bodies.get(e.getEntity().getUniqueId());
+        if(b==null || !e.hasChangedPosition())return;
+        Location a=e.getFrom(),z=e.getTo();
+        var box=CreatureSpace.bounds(a.getX(),a.getY(),a.getZ(),b.s.scale(),b.ridden());
+        double dx=z.getX()-a.getX(),dy=z.getY()-a.getY(),dz=z.getZ()-a.getZ();
+        if(CreatureSpace.clear(box,dx,dy,dz,q->loaded(q) && !b.mob.wouldCollideUsing(q)))return;
+        // Permit escape from a block placed around an existing creature.
+        if(loaded(box) && b.mob.wouldCollideUsing(box) && dx*dx+dy*dy+dz*dz<.25
+            && loaded(box.shift(dx,dy,dz)) && !b.mob.wouldCollideUsing(box))return;
+        e.setCancelled(true);
+        cancelPath(b);
+        b.wander=null;
+        Vector velocity=b.mob.getVelocity();
+        // Allow a grounded walker to jump up the next step instead of
+        // repeatedly pushing into a stair. Airborne forms brake at ceilings.
+        double lift=0;
+        if(!b.s.aquatic() && (abs(dx)+abs(dz)>.001) && (b.s.flying() || b.mob.isOnGround())){
+            var above=CreatureSpace.bounds(a.getX(),a.getY()+.5,a.getZ(),b.s.scale(),b.ridden());
+            if(loaded(above) && !b.mob.wouldCollideUsing(above))lift=b.s.flying()?.24:.42;
+        }
+        b.mob.setVelocity(velocity.zero().setY(lift));
     }
     Location landing(Player p,FieldGuide s){
         for(int r=1;r<=4;r++)for(int i=0;i<12;i++){
             double angle=i*PI/6+toRadians(p.getYaw());
             Location q=p.getLocation().add(-sin(angle)*r,0,cos(angle)*r);
-            if(!clear(q,s))continue;
+            if(!clear(q,s) || world.rayTraceBlocks(p.getEyeLocation(),
+                q.clone().add(0,.45*s.scale(),0).subtract(p.getEyeLocation()).toVector(),
+                p.getEyeLocation().distance(q.clone().add(0,.45*s.scale(),0)),FluidCollisionMode.NEVER,true)!=null)continue;
             if(s.aquatic() && !water(q) && !water(q.clone().add(0,-1,0)))continue;
             if(!s.flying() && !s.aquatic() && !q.clone().add(0,-1,0).getBlock().getType().isSolid())continue;
             return q;
@@ -318,7 +352,7 @@ final class Swamp implements Listener,PluginMessageListener {
             if(b.stuck>=2){
                 cancelPath(b);b.stuck=0;b.wander=null;
                 if(owner!=null && l.distanceSquared(owner.getLocation())>36){
-                    Location safe=landing(owner,b.s);if(safe!=null)b.mob.teleport(safe);
+                    remove(b,true);owner.sendActionBar(Component.text("Route blocked • call your companion again"));
                 }
                 return;
             }
@@ -334,13 +368,8 @@ final class Swamp implements Listener,PluginMessageListener {
         if(b.stun>tick){cancelPath(b);return;}
         Location l=b.pos();
         if(owner!=null && l.distanceSquared(owner.getLocation())>24*24){
-            if(b.s.aquatic() && !water(owner.getLocation()) && !water(owner.getLocation().clone().add(0,-.6,0))){
-                owner.sendActionBar(Component.text(b.s.name()+" returned to your party • call again near water"));
-                remove(b,true);return;
-            }
-            cancelPath(b);
-            Location safe=landing(owner,b.s);
-            if(safe==null || !b.mob.teleport(safe)){remove(b,true);owner.sendMessage("Companion recalled • no safe landing");}
+            remove(b,true);
+            owner.sendActionBar(Component.text("Companion out of range • call again with P"));
             return;
         }
         Location goal=fights.goal(b);

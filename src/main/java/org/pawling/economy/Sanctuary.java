@@ -104,7 +104,7 @@ final class Sanctuary implements Listener {
         }
         if(door==null){
             for(int i=slot;i<3;i++)m.inv.setItem(1+i*3,game.plugin.item(Material.SNOWBALL,"Empty • "+(i+1)+"/3",
-                List.of("Redstone dust + one ingot or diamond","Copper 25% • Iron 50% • Gold 75%","Diamond 100% • full HP common","Throw at a wild creature.")));
+                List.of("Redstone dust + one ingot or diamond","Copper 45% • Iron 65% • Gold 85%","Diamond 100% • full HP common","Throw at a wild creature.")));
             m.inv.setItem(35,game.plugin.item(Material.BOOK,"Field notes",List.of("Click a companion, then aim and click.","PvP only in wilderness • 0 HP is final.","Buy tonics at General Store.","Store creatures at your deed's center.")));
         }else{
             List<Pet> saved=all.stream().filter(Pet::stored).sorted(java.util.Comparator.comparing(Pet::species)).toList();
@@ -123,6 +123,7 @@ final class Sanctuary implements Listener {
         p.closeInventory();
         if(b.ridden()){p.leaveVehicle();return;}
         if(p.isInsideVehicle() || p.getLocation().distanceSquared(b.pos())>36 || !p.hasLineOfSight(b.mob)){p.sendMessage("Move closer to your companion first.");return;}
+        if(!game.roomToRide(b)){p.sendMessage("Move to open ground with enough headroom to ride.");return;}
         game.cancelPath(b);b.aim=0;b.steer=0;b.heading=null;
         if(!b.mob.addPassenger(p) || !b.mob.equals(p.getVehicle())){p.sendMessage("Could not mount. Try again on clear ground.");return;}
         p.sendMessage("Riding "+b.s.name()+" • WASD to steer • R to aim • Shift to exit");

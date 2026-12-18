@@ -177,12 +177,12 @@ final class Town {
     }
     String vendor(Entity e){return e.getPersistentDataContainer().get(vendorKey,PersistentDataType.STRING);}
     boolean defender(Entity e){return e.getPersistentDataContainer().has(defenderKey,PersistentDataType.BYTE);}
-    Location minePad(){if(valley())return new Location(world,-12.5,67,24.5);return new Location(world,x(radius()==18?-3:3)+0.5,floor()+1,z(radius()==18?13:9)+0.5);}
+    Location minePad(){if(valley())return new Location(world,-12.5,67,Village.MINE+2.5);return new Location(world,x(radius()==18?-3:3)+0.5,floor()+1,z(radius()==18?13:9)+0.5);}
     Job pad(Block block){
         int h=block.getY()-floor();
         if(valley()){
             if(block.getX()!=-13 || h<1 || h>2)return null;
-            return switch(block.getZ()){case 24->Job.MINER;case 33->Job.WARRIOR;default->null;};
+            return switch(block.getZ()){case Village.MINE+2->Job.MINER;case Village.ARMORY+2->Job.WARRIOR;default->null;};
         }
         if(radius()==18){
             if(block.getZ()!=z(13) || (h!=1 && h!=2))return null;
@@ -194,10 +194,10 @@ final class Town {
         if(block.getX()==x(9) && b(9,floor()+1,9).getType()==Material.CRYING_OBSIDIAN)return Job.WARRIOR;
         return null;
     }
-    Location armory(){if(valley())return new Location(world,-10.5,67,31.5);return new Location(world,x(radius()==18?12:9)+0.5,floor()+1,z(radius()==18?11:8)+0.5);}
+    Location armory(){if(valley())return new Location(world,-10.5,67,Village.ARMORY+.5);return new Location(world,x(radius()==18?12:9)+0.5,floor()+1,z(radius()==18?11:8)+0.5);}
     String counter(Block block){
-        if(valley())return block.getX()==-13 && block.getY()==67 && Math.abs(block.getZ()-13)<=3
-            && Math.abs(block.getZ()-13)>=2 ? (block.getZ()>13?"heal":"swamp"):null;
+        if(valley())return block.getX()==-13 && block.getY()==67 && Math.abs(block.getZ()-Village.CLINIC)<=3
+            && Math.abs(block.getZ()-Village.CLINIC)>=2 ? (block.getZ()>Village.CLINIC?"heal":"swamp"):null;
         if(radius()!=18 || block.getY()!=floor()+1 || block.getZ()!=z(-12))return null;
         int dx=block.getX()-x(0);
         return Math.abs(dx)>3?null:dx>0?"heal":"swamp";
@@ -205,9 +205,17 @@ final class Town {
     private int arrival;
     Location arrival(){
         if(radius()!=18)return spawn();
+        if(valley()){
+            for(int i=0;i<25;i++){
+                int slot=Math.floorMod(arrival++*13,25);
+                Location at=new Location(world,-4.5+slot%5,floor()+1,Village.STORE-1.5+slot/5,90f,0);
+                if(world.getNearbyPlayers(at,.8).isEmpty())return at;
+            }
+            return new Location(world,-2.5,floor()+1,Village.STORE+.5,90f,0);
+        }
         for(int i=0;i<40;i++){
             int index=Math.floorMod(arrival++*13,40);
-            Location at=new Location(world,x(valley()?index%5-2:index%10-5)+.5,floor()+1,z(valley()?index/5+2:index/10+2)+.5,180f,0);
+            Location at=new Location(world,x(index%10-5)+.5,floor()+1,z(index/10+2)+.5,180f,0);
             if(world.getNearbyPlayers(at,1.1).isEmpty())return at;
         }
         return spawn();
@@ -425,7 +433,7 @@ final class Town {
     private final List<MapView> maps=new ArrayList<>();
     private final Set<UUID> viewers=new HashSet<>();
     private int mapX(){return radius()==18?-11:-7;}
-    private int mapZ(){if(valley())return -8;return radius()==18?-15:-9;}
+    private int mapZ(){if(valley())return Village.LAND-3;return radius()==18?-15:-9;}
     void showMaps(Player p){
         Location l=p.getLocation();
         if(Math.abs(l.getBlockX()-x(mapX()))>15 || Math.abs(l.getBlockZ()-z(mapZ()))>15){

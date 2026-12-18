@@ -7,8 +7,9 @@ import org.bukkit.block.data.Rotatable;
 import org.bukkit.block.data.type.Lantern;
 import org.bukkit.block.data.type.Leaves;
 
-/** Main Street. West-facing pedestrians see eight connected bays of the same brick block. */
+/** Main Street. West-facing pedestrians see nine connected bays of the same brick block. */
 final class Village {
+    static final int LAND=-9, CLINIC=0, MINE=9, ARMORY=18, DINER=27, STORE=36;
     private final Town town;
     private final int floor;
     Village(Town town,int floor){this.town=town;this.floor=floor;}
@@ -82,22 +83,31 @@ final class Village {
                     Math.abs(x)==3?SMOOTH_STONE:x<0 || x==6?BRICKS:GRASS_BLOCK);
             }
         }
-        bay(-32,GREEN_WOOL,"job:FARMER","Farm",HAY_BLOCK,COMPOSTER,CRAFTING_TABLE,MELON);
-        bay(-23,ORANGE_WOOL,"job:LUMBERJACK","Sawmill",OAK_LOG,CRAFTING_TABLE,STONECUTTER,BIRCH_LOG);
-        bay(-14,RED_WOOL,"job:HUNTER","Butcher",HAY_BLOCK,SMOKER,FURNACE,CRAFTING_TABLE);
-        bay(-5,CYAN_WOOL,"land","Land office",BOOKSHELF,CARTOGRAPHY_TABLE);
-        bay(4,RED_WOOL,"supplies","General store",CRAFTING_TABLE,FURNACE);
-        bay(13,LIGHT_BLUE_WOOL,"swamp","Frost Mart",BLUE_ICE,SEA_LANTERN);
-        bay(22,GRAY_WOOL,"job:MINER","Mining Guild",COAL_BLOCK,BLAST_FURNACE,IRON_ORE,FURNACE);
-        bay(31,BLUE_WOOL,"job:WARRIOR","Armory",IRON_BLOCK,GRINDSTONE,ANVIL,SMITHING_TABLE);
-        for(int d=-1;d<=1;d++){set(-8,7+d,13,RED_CONCRETE);set(-8,7,13+d,RED_CONCRETE);}
-        sign(-13,2,6,"market","Sell goods","General store",BlockFace.EAST);
-        sign(-13,2,15,"heal","+ Clinic +","Free party care",BlockFace.EAST);
-        sign(-6,1,15,"heal","+ Clinic +","Free party care",BlockFace.EAST);
-        set(-13,1,24,LODESTONE);sign(-13,2,24,"travel:mine","Mine","Travel to cave",BlockFace.EAST);
-        set(-13,1,33,CRYING_OBSIDIAN);sign(-13,2,33,"travel:war","Outpost","Wilderness PvP",BlockFace.EAST);
+        bay(-36,GREEN_WOOL,"job:FARMER","Farm",HAY_BLOCK,COMPOSTER,CRAFTING_TABLE,MELON);
+        bay(-27,ORANGE_WOOL,"job:LUMBERJACK","Sawmill",OAK_LOG,CRAFTING_TABLE,STONECUTTER,BIRCH_LOG);
+        bay(-18,RED_WOOL,"job:HUNTER","Butcher",HAY_BLOCK,SMOKER,FURNACE,CRAFTING_TABLE);
+        bay(LAND,CYAN_WOOL,"land","Land office",BOOKSHELF,CARTOGRAPHY_TABLE);
+        bay(CLINIC,LIGHT_BLUE_WOOL,"swamp","Frost Mart",BLUE_ICE,SEA_LANTERN);
+        bay(MINE,GRAY_WOOL,"job:MINER","Mining Guild",COAL_BLOCK,BLAST_FURNACE,IRON_ORE,FURNACE);
+        bay(ARMORY,BLUE_WOOL,"job:WARRIOR","Armory",IRON_BLOCK,GRINDSTONE,ANVIL,SMITHING_TABLE);
+        bay(DINER,YELLOW_WOOL,"diner","Valley Diner",SMOKER,BRICKS,FURNACE,CAULDRON);
+        bay(STORE,RED_WOOL,"supplies","General Store",CRAFTING_TABLE,FURNACE);
+        // Two window tables with benches. Keep the middle aisle open.
+        for(int d:new int[]{-2,2}){
+            set(-10,1,DINER+d,OAK_FENCE);set(-10,2,DINER+d,RED_CARPET);
+            for(int x:new int[]{-11,-9})set(x,1,DINER+d,SPRUCE_SLAB);
+            hanging(-10,4,DINER+d);
+        }
+        for(int d=-1;d<=1;d++){set(-8,7+d,CLINIC,RED_CONCRETE);set(-8,7,CLINIC+d,RED_CONCRETE);}
+        sign(-13,2,STORE+2,"market","Sell goods","General Store",BlockFace.EAST);
+        sign(-6,1,STORE+2,"market","Sell goods","General Store",BlockFace.EAST);
+        sign(-13,2,CLINIC+2,"heal","+ Clinic +","Free party care",BlockFace.EAST);
+        sign(-6,1,CLINIC+2,"heal","+ Clinic +","Free party care",BlockFace.EAST);
+        set(-13,1,MINE+2,LODESTONE);sign(-13,2,MINE+2,"travel:mine","Mine","Travel to cave",BlockFace.EAST);
+        set(-13,1,ARMORY+2,CRYING_OBSIDIAN);sign(-13,2,ARMORY+2,"travel:war","Outpost","Wilderness PvP",BlockFace.EAST);
         for(int z=-36;z<=36;z+=12){
-            lamp(-4,z);lamp(5,z);
+            if(z!=STORE)lamp(-4,z);
+            lamp(5,z);
             if(z<36)tree(5,z+6);
             if(z!=0){
                 for(int j=2;j<=3;j++)set(5,1,z+j,SPRUCE_SLAB);
@@ -122,9 +132,10 @@ final class Village {
         }
     }
     void vendors(){
-        town.ensureVendor(-14,floor+1,11,"swamp","Frost Mart • Shop");
-        town.ensureVendor(-14,floor+1,15,"heal","+ Party care +");
-        town.ensureVendor(-14,floor+1,6,"market","Sell goods");
-        town.ensureVendor(-14,floor+1,2,"supplies","Buy goods");
+        town.ensureVendor(-14,floor+1,CLINIC-2,"swamp","Frost Mart • Shop");
+        town.ensureVendor(-14,floor+1,CLINIC+2,"heal","+ Party care +");
+        town.ensureVendor(-14,floor+1,DINER-2,"diner","Valley Diner • Meals");
+        town.ensureVendor(-14,floor+1,STORE+2,"market","Sell goods");
+        town.ensureVendor(-14,floor+1,STORE-2,"supplies","Buy goods");
     }
 }

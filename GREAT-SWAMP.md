@@ -11,16 +11,18 @@ Look for the habitat name above your party count. Ride north to the lake and far
 
 | Ball | Full HP common | Half HP common |
 | --- | ---: | ---: |
-| Copper | 25% | 46.875% |
-| Iron | 50% | 93.75% |
-| Gold | 75% | 100% |
+| Copper | 45% | 84.375% |
+| Iron | 65% | 100% |
+| Gold | 85% | 100% |
 | Diamond | 100% | 100% |
 
-A miss costs a ball. A full party prevents a throw. For stronger cards, divide the uncapped chance by 1 + 0.38 × rarity tier + HP above 80 ÷ 150, then cap at 100%. Missing HP increases the base chance by up to 175% of its original value.
+Wild creatures take **10× damage**. A normal one-point punch drops a wild creature from 120 to 110 HP. Captured companions take normal damage. Check HP before hitting again.
+
+A miss costs a ball. A full party prevents a throw. For stronger cards, divide the uncapped chance by 1 + 0.25 × rarity tier + HP above 80 ÷ 200, then cap at 100%. Missing HP increases the base chance by up to 175% of its original value.
 
 ## Main Street and the journal
 
-Face north from the beacon. Look left for the striped awnings. From north to south the shops are the Farm, Sawmill, Butcher, Land Office, General Store, Frost Mart with the Clinic, Mining Guild and Armory. The tracks are on the right. Click the nearer track for the lake and the farther one for the swamp. Press Space to get off or stay aboard to the end.
+Use `/spawn` in the settlement to face the General Store. Turn right to head north. From north to south the shops are the Farm, Sawmill, Butcher, Land Office, Frost Mart with the Clinic, Mining Guild, Armory, Valley Diner and General Store. The tracks are on the right. Click the nearer track for the lake and the farther one for the swamp. Press Space to get off or stay aboard to the end.
 
 Frost Mart sells Copper, Iron, Gold and Diamond Balls at $6, $12, $24 and $48. Buy a $15 blue raspberry ice to drink it immediately. This doubles the final catch chance for 60 real seconds up to 100%. Another cup refreshes the timer. Storage and defeated creatures are excluded from counter healing.
 

@@ -30,6 +30,13 @@ final class Encounters implements Listener {
         if(p.getUniqueId().equals(b.owner)){if(b.s.mount())game.menus.mount(p,b);else arm(p,b);}
         else if(b.wild())p.sendActionBar(Component.text(b.s.name()+" • Lv "+b.level+" • "+b.s.rarity()+" • "+(int)ceil(b.mob.getHealth())+"/"+b.s.hp()+" HP"));
     }
+    static double incoming(boolean wild,double amount){return wild?amount*10:amount;}
+    // Once per uncancelled damage event, including environmental and skill damage.
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void scaleDamage(EntityDamageEvent e){
+        Body b=body(e.getEntity());
+        if(b!=null && b.wild())e.setDamage(incoming(true,e.getDamage()));
+    }
     @EventHandler(priority=EventPriority.LOWEST) public void hurt(EntityDamageEvent e){
         Body b=body(e.getEntity());if(b==null)return;
         if((b.s.flying() && e.getCause()==EntityDamageEvent.DamageCause.FALL) ||

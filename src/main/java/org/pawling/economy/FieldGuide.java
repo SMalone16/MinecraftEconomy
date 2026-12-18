@@ -37,10 +37,13 @@ record FieldGuide(String id,String name,int hp,int power,String fraction,String 
     int tier(){return hp<=80 && score()<=120?0:score()<=180?1:score()<=260?2:3;}
     String rarity(){return List.of("Common","Uncommon","Rare","Legendary").get(tier());}
     double weight(){return pow(100.0/score(),1.5)/sqrt(group);}
+    static int commonPercent(int ball){
+        return switch(ball){case 1->45;case 2->65;case 3->85;case 4->100;default->0;};
+    }
     double chance(int ball,double health){
         if(health<=0 || ball<1 || ball>4)return 0;
-        double difficulty=1+.38*tier()+max(0,hp-80)/150.0;
-        return min(1,ball*.25*(1+1.75*(1-min(1,health/hp)))/difficulty);
+        double difficulty=1+.25*tier()+max(0,hp-80)/200.0;
+        return min(1,commonPercent(ball)/100.0*(1+1.75*(1-min(1,health/hp)))/difficulty);
     }
     double ratio(int neighbors,int uses){
         String[] parts=fraction.split("/");

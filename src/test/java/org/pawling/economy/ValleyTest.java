@@ -17,8 +17,13 @@ class ValleyTest {
         assertEquals(66,y(-22,-69));
         for(int sign:new int[]{-1,1})for(int z=-36;z<=36;z++){
             int peak=0;
-            for(int x=37;x<70;x++)peak=Math.max(peak,y(x*sign,z));
-            assertTrue(peak>=85);
+            for(int x=19;x<=39;x++)assertEquals(66,y(x*sign,z));
+            for(int x=40;x<=115;x++){
+                int h=y(x*sign,z);
+                assertTrue(Math.abs(h-y((x-1)*sign,z))<=1,"walkable slope at "+x+","+z);
+                peak=Math.max(peak,h);
+            }
+            assertTrue(peak>=85 && peak<=97);
         }
         int swamp=0;
         for(int x=-32;x<=32;x++)for(int z=50;z<=175;z++){

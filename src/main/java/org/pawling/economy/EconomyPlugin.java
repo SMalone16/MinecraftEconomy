@@ -209,7 +209,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         String oldName=ledger.names.put(p.getUniqueId(),p.getName());
         if((first || !p.getName().equals(oldName)) && !save(p,account(p),null)) { p.kick(Component.text("Account unavailable")); return; }
         if(first)p.teleport(town.arrival());
-        if(town.valley())p.sendMessage("§bMain Street §f• Shops west • Tracks east • Click to ride • Space to exit");
+        if(town.valley())p.sendMessage("§bGeneral Store §f• Diner north • Tracks east • Click to ride • Space to exit");
         hud(p);
         p.showTitle(Title.title(Component.text("Settlement",NamedTextColor.GOLD),
             Component.text(job(p)==null?"/jobs to start • /assets for deeds":"/assets for your wallet and deeds")));
@@ -468,7 +468,7 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Menu m=menu(MenuType.FROST,27,"Frost Mart • "+Rules.money(account(p).cents()));
         String[] tiers={"Copper","Iron","Gold","Diamond"};
         for(int i=0;i<4;i++)add(m,10+i,i,item(Material.SNOWBALL,"§b"+tiers[i]+" Ball • "+Rules.money(PRICES[i]),
-            List.of("§7Throw at a wild form","§f"+(25*(i+1))+"% • healthy common")));
+            List.of("§7Throw at a wild form","§f"+FieldGuide.commonPercent(i+1)+"% • healthy common")));
         add(m,16,4,item(Material.BLUE_ICE,"§bBlue raspberry ice • $15",List.of("Drink now • 2× catch chance","60 seconds • refreshes duration")));
         p.openInventory(m.inventory);
     }
@@ -483,8 +483,20 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(i==4){p.closeInventory();swamp.journal.drink(p);}
         else{p.getInventory().addItem(swamp.balls[i].clone());frost(p);}
     }
+    private void diner(Player p){
+        Menu m=menu(MenuType.DINER,27,"Valley Diner");
+        int slot=11;
+        for(Material mat:List.of(Material.BREAD,Material.BAKED_POTATO,Material.COOKED_CHICKEN,Material.COOKED_BEEF,Material.PUMPKIN_PIE)){
+            int n=packs.get(mat).quantity();
+            long price=(purchasePrice(p,null,mat)+n-1)/n;
+            add(m,slot++,mat,item(mat,"§6"+mat.name().replace('_',' '),List.of("Buy one • "+Rules.money(price))));
+        }
+        m.inventory.setItem(22,item(Material.GOLD_INGOT,"Wallet "+Rules.money(account(p).cents()),List.of()));
+        p.openInventory(m.inventory);
+    }
     private void openVendor(Player p,String kind){
         switch(kind){
+            case "diner"->diner(p);
             case "swamp"->frost(p);
             case "heal"->swamp.journal.heal(p);
             case "clinic"->note(p,"Use the illuminated counter on the right for free party care.");
@@ -632,7 +644,11 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         lines.add("§fX "+loc.getBlockX()+"   Z "+loc.getBlockZ());
         if(holder!=null)lines.add("§7Owner: "+ledger.names.getOrDefault(holder,"Resident"));
         lines.add(job(p)==null?"§eChoose a job: /jobs":"§bJob "+job(p).name());
-        lines.add("§e/assets §7• §e/jobs");
+        ItemStack held=p.getInventory().getItemInMainHand();
+        if(held.getType().getMaxDurability()>0 && held.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable wear){
+            int maximum=wear.hasMaxDamage()?wear.getMaxDamage():held.getType().getMaxDurability();
+            lines.add("§eDurability "+Math.max(0,maximum-wear.getDamage())+"/"+maximum);
+        }else lines.add("§e/assets §7• §e/jobs");
         if(id.equals(holder))lines.add("§aBuild freely • "+parcel.id());
         else if(!safeZone(loc))lines.add("§cPvP • Items at risk");
         else if(barred(p,loc))lines.add("§cProtected land");
@@ -666,10 +682,11 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         Objective ob=board.getObjective("settlement");
         if(ob!=null) for(int i=0;i<lines.size();i++) if(old==null || old.size()!=lines.size() || !old.get(i).equals(lines.get(i)))ob.getScore(lines.get(i)).setScore(lines.size()-i);
     }
-    private enum MenuType { FROST,LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS,ASSETS,QUIT }
+    private enum MenuType { DINER,FROST,LAND,CONFIRM,MARKET,PACKS,GUILD,JOBS,ASSETS,QUIT }
     private static final class Menu implements InventoryHolder {
         final MenuType type; final Map<Integer,Object> choices=new HashMap<>(); Inventory inventory; int page; Job guild,expected; boolean accepted; Rules.Plot localPlot;
-        Menu(MenuType type) { this.type=type; }
+        final SaleBatch sales;
+        Menu(MenuType type) { this.type=type; sales=type==MenuType.MARKET?new SaleBatch():null; }
         @Override public Inventory getInventory() { return inventory; }
     }
     private Menu menu(MenuType type,int size,String title) {
@@ -766,6 +783,11 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(e.getRawSlot()<0 || e.getRawSlot()>=m.inventory.getSize()) return;
         if(!(e.getClick()==ClickType.LEFT || e.getClick()==ClickType.RIGHT || e.getClick()==ClickType.SHIFT_LEFT || e.getClick()==ClickType.SHIFT_RIGHT)) return;
         Object choice=m.choices.get(e.getRawSlot()); if(choice==null) return;
+        if(m.type==MenuType.MARKET && choice instanceof Material){
+            if(m.sales.add(e.getRawSlot(),e.isShiftClick()?32:e.isRightClick()?8:1))
+                Bukkit.getScheduler().runTask(this,()->settleSales(p,m));
+            return;
+        }
         // Accept a validated intent now. Only defer inventory operations.
         if(m.type==MenuType.GUILD && "join".equals(choice) || m.type==MenuType.QUIT && "confirm".equals(choice)){
             if(m.accepted)return;
@@ -787,7 +809,10 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
                 case FROST -> checkout(p,(Integer)choice);
                 case LAND -> {if("assets".equals(choice))assets(p);else confirm(p,(Rules.Plot)choice);}
                 case CONFIRM -> { if(choice instanceof Rules.Plot plot) buyLand(p,plot); else if(m.localPlot!=null)p.closeInventory();else openLand(p); }
-                case MARKET -> {if(m.guild==null || hasJob(p,m.guild)){trade(p,(Material)choice,e.isShiftClick()?32:e.isRightClick()?8:1,m.guild);openMarket(p,m.page,m.guild);}}
+                case DINER -> {
+                    buyPack(p,(Material)choice,null,true);
+                    m.inventory.setItem(22,item(Material.GOLD_INGOT,"Wallet "+Rules.money(account(p).cents()),List.of()));
+                }
                 case PACKS -> {
                     if(choice instanceof Integer hp && m.guild==null){
                         long price=hp*50L;
@@ -833,23 +858,43 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
             p.sendMessage(bounds(plot)+" • Build free inside these boundaries. /assets for directions.");
         }
     }
-    private void trade(Player p,Material mat,int n,Job guild) {
+    private void settleSales(Player p,Menu m){
+        var batch=m.sales.drain();
+        if(!p.isOnline() || !active(p) || !allowedMenu(p,m) || p.getOpenInventory().getTopInventory().getHolder()!=m
+            || m.guild!=null && !hasJob(p,m.guild))return;
+        // Stage withdrawals on copies. Commit the wallet once, then touch only changed slots.
         ItemStack[] items=p.getInventory().getStorageContents();
-        int count=0;
-        for(ItemStack stack:items) if(saleable(stack,mat)) count+=stack.getAmount();
-        n=Math.min(n,count);
-        if(n==0) { note(p,"You have no matching items."); return; }
-        long gain=Math.multiplyExact(salePrice(p,guild,mat),n); Rules.Account a=account(p);
-        if(gain>Rules.MAX_CENTS-a.cents()) { note(p,"Wallet limit reached."); return; }
-        if(!save(p,a.change(gain,"Sold "+n+" "+mat.name()),null)) return;
-        int remaining=n;
-        for(int i=0;i<items.length && remaining>0;i++) if(saleable(items[i],mat)) {
-            int take=Math.min(remaining,items[i].getAmount());
-            if(take==items[i].getAmount()) items[i]=null; else items[i].setAmount(items[i].getAmount()-take);
-            remaining-=take;
+        BitSet changed=new BitSet(items.length);
+        Map<Integer,Integer> left=new HashMap<>();
+        long gain=0; int total=0;
+        for(var request:batch.entrySet()){
+            if(!(m.choices.get(request.getKey()) instanceof Material mat))continue;
+            int wanted=request.getValue(),sold=0,available=0;
+            for(int i=0;i<items.length;i++){
+                ItemStack stack=items[i];
+                if(!saleable(stack,mat))continue;
+                available+=stack.getAmount();
+                int take=Math.min(wanted-sold,stack.getAmount());
+                if(take==0)continue;
+                items[i]=take==stack.getAmount()?null:stack.asQuantity(stack.getAmount()-take);
+                changed.set(i);
+                sold+=take;
+            }
+            left.put(request.getKey(),available-sold);
+            gain=Math.addExact(gain,Math.multiplyExact(salePrice(p,m.guild,mat),sold));
+            total+=sold;
         }
-        p.getInventory().setStorageContents(items);
-        note(p,"Sold "+n+" for "+Rules.money(gain));
+        if(total==0){note(p,"No matching items left.");return;}
+        Rules.Account a=account(p);
+        if(gain>Rules.MAX_CENTS-a.cents()){note(p,"Wallet limit reached.");return;}
+        if(!save(p,a.change(gain,"Sold "+total+" items"),null))return;
+        for(int i=changed.nextSetBit(0);i>=0;i=changed.nextSetBit(i+1))p.getInventory().setItem(i,items[i]);
+        for(var entry:left.entrySet())if(entry.getValue()==0){
+            m.choices.remove(entry.getKey());
+            m.inventory.setItem(entry.getKey(),null);
+        }
+        m.inventory.setItem(49,item(Material.GOLD_INGOT,"Wallet "+Rules.money(account(p).cents()),List.of("Prices include any guild bonus.")));
+        note(p,"Sold "+total+" for "+Rules.money(gain));
     }
     private void buyPack(Player p,Material mat,Job guild,boolean single) {
         Pack pack=packs.get(mat); Rules.Account a=account(p);

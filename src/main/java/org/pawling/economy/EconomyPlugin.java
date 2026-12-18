@@ -20,6 +20,10 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scoreboard.*;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.concurrent.TimeUnit;
 import java.util.*;
 
 public final class EconomyPlugin extends JavaPlugin implements Listener {
@@ -864,8 +868,50 @@ public final class EconomyPlugin extends JavaPlugin implements Listener {
         if(p.getOpenInventory().getTopInventory().getHolder() instanceof Menu m && m.type==MenuType.PACKS)
             m.inventory.setItem(49,item(Material.GOLD_INGOT,"Wallet "+Rules.money(account(p).cents()),List.of("Last purchase "+Rules.money(price))));
     }
+    // Run once at the end of class. Keep the snapshot on one tick so an item
+    // cannot move between two players while the exporter reads their files.
+    private void exportClass() throws IOException, InterruptedException {
+        String root=System.getenv("TIGERCRAFT_ROOT");
+        if(root==null)throw new IOException("Start Economy with the TigerCraft launcher");
+        if(!ready || !saves.healthy())throw new IOException("Economy storage is not ready");
+        for(Player p:Bukkit.getOnlinePlayers()){
+            if(!ledger.accounts.containsKey(p.getUniqueId()))throw new IOException("Player without an account");
+            p.closeInventory();
+            Path file=world.getWorldFolder().toPath().resolve("playerdata/"+p.getUniqueId()+".dat");
+            Object previous=Files.exists(file)?Files.readAttributes(file,BasicFileAttributes.class).fileKey():null;
+            p.saveData();
+            // Paper logs a failed write instead of throwing. On Codespaces the
+            // temp-file replacement must have produced a new inode.
+            if(!Files.isRegularFile(file) || (previous!=null && previous.equals(Files.readAttributes(file,BasicFileAttributes.class).fileKey())))
+                throw new IOException("Paper did not replace the player file for "+p.getName());
+        }
+        for(var body:List.copyOf(swamp.out.values()))swamp.sync(body);
+        saves.flush();
+        if(!swamp.locked.isEmpty() || ledger.saved!=ledger.revision)
+            throw new IOException("Uncommitted account or companion data");
+        var process=new ProcessBuilder("node","tigercraft/progress.mjs","--checkpoint",
+            Path.of("").toAbsolutePath().toString()).directory(Path.of(root).toFile()).inheritIO().start();
+        try{
+            if(!process.waitFor(12,TimeUnit.SECONDS))throw new IOException("Export timed out");
+            if(process.exitValue()!=0)throw new IOException("See the exporter error above");
+        }finally{if(process.isAlive())process.destroyForcibly();}
+    }
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
         String name=command.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("save")){
+            if(!(sender instanceof ConsoleCommandSender)){sender.sendMessage("Teacher console only.");return true;}
+            if(args.length!=0)return false;
+            try{
+                exportClass();
+                sender.sendMessage("Saved class.tcsave. You can now type stop.");
+            }catch(InterruptedException ex){
+                Thread.currentThread().interrupt();
+                sender.sendMessage("Save interrupted. Keep this session.");
+            }catch(IOException | RuntimeException ex){
+                sender.sendMessage("Save failed. Keep this session. "+ex.getMessage());
+            }
+            return true;
+        }
         if(!name.equals("economy")){
             if(!(sender instanceof Player p) || !active(p)){sender.sendMessage("Player in the settlement required.");return true;}
             if(name.equals("creatures")){swamp.menus.open(p,null,0);return true;}

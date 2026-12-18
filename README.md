@@ -1,4 +1,4 @@
-# Settlement 0.9.0 • Valley and Great Swamp
+# Settlement 0.9.1 • Valley and Great Swamp
 
 **Press P** for your party. Start by crafting one redstone dust with a copper ingot. [Find the 60 forms, ball odds, controls and combat rules](GREAT-SWAMP.md).
 
@@ -59,7 +59,9 @@ Guild trades are available in town. Matching goods get 20% more on sale and 20% 
 
 ## Running a class
 
-Use the matching TigerCraft 0.9 client and a fresh session. After a clean stop export the previous class with `bash startup.sh --save OLD_SESSION class.tcsave`. Import once with `bash startup.sh --load valley01 class.tcsave` and start with `SESSION=valley01 bash startup.sh --lab 14`. Keep your original session. The import carries player progress and starts with unowned parcels. Give returning students their own private one-use code when moving to another domain.
+Start a fresh session with the matching [TigerCraft launcher](https://github.com/SMalone16/mc-web-client2026/blob/tigercraft/docs/VALLEY.md) using `bash startup.sh --lab 14`. At the end of class, ask everyone to finish trading and close their menus. Type `save` in the Paper console, wait for **Saved class.tcsave**, then type `stop`. The command briefly pauses play to save inventories, sync active pets and drain the storage queue. It requires the launcher and runs only from the console. Normal local persistence continues without it. Stopping alone never exports a class sheet.
+
+Download the private `class.tcsave` from the client repository root. Upload it to the root of a fresh Codespace, run `bash startup.sh --load lab class.tcsave` once, then `bash startup.sh --lab 14`. Use a new label if `lab` already exists. Give each returning student only their own one-use code from `.tigercraft/named-sessions/lab/economy/private-codes.txt`. Never commit student files. The sheet carries balances, jobs, inventory, captured companions and journal discoveries. Deeds, terrain and placed blocks stay with the old world.
 
 On Main Street the storefronts are west of the road. Click the east-side tracks at X 9 for the northern fields and lake, or X 13 for the southern swamp. Press Space to get off. Right-click a rideable companion to mount, left-click to aim on foot or press R to aim while riding.
 

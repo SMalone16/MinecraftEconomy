@@ -1,10 +1,14 @@
 name: MinecraftEconomy
-version: 0.9.0
+version: 0.9.1
 main: org.pawling.economy.EconomyPlugin
 load: STARTUP
 api-version: '1.21.11'
 description: Persistent settlement economy and land rules for TigerCraft.
 commands:
+  save:
+    description: Export the private TigerCraft class sheet from the teacher console.
+    usage: save
+    permission: minecrafteconomy.export
   creatures:
     description: Open your Great Swamp party.
     aliases: [party, swamp]
@@ -34,3 +38,6 @@ commands:
   armory:
     description: Warrior return to the armory.
     usage: /armory
+permissions:
+  minecrafteconomy.export:
+    default: op

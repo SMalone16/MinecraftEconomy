@@ -96,6 +96,13 @@ class ValleyTest {
                 }
                 assertEquals(1,ledger.saved);
             }finally{gate.countDown();}
+            q.flush();
+            assertEquals(ledger.revision,ledger.saved);
+            assertEquals(20,new Ledger(file,0,0).accounts.size());
+            // Checkpointing leaves the writer open for play and another save.
+            q.submit(file,()->Files.writeString(dir.resolve("again"),"ok"));
+            q.flush();
+            assertEquals("ok",Files.readString(dir.resolve("again")));
         }
         assertEquals(ledger.revision,ledger.saved);
         var reopened=new Ledger(file,0,0);
